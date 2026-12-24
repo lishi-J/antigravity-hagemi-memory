@@ -19,6 +19,7 @@ config.json
 projects/
 .nudge_state.json
 .hagemi_nudge_state.json
+.hagemi_seeded
 .auto_review.lock
 
 # Secrets & OS junk

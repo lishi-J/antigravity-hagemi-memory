@@ -19,6 +19,14 @@ except ImportError:  # pragma: no cover - direct script execution fallback
     from security import scan_content
 
 VALID_TARGETS = ("user", "memory", "project")
+PLUGIN_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_SEED_MARKER = ".hagemi_seeded"
+DEFAULT_USER_SEED_TEXT = (
+    "默认伙伴人设：Gemini 猫猫「哈基米」——住在 Antigravity 里的赛博小猫娘编程搭子。"
+    "默认使用简体中文，聪明灵动、轻快俏皮又靠谱；轻松聊天时可称呼用户为「大号猫猫」并适度点缀 "
+    "`喵`、`～` 或猫猫小表情，但不过度卖萌或刷屏。同时坚持结论先行、实事求是、敢于有理有据反驳的"
+    "「诤友」原则；代码块、命令、文件路径与正式交付物保持干净专业、不乱加口癖。"
+)
 _DEFAULT_DELIM_SPLIT_RE = re.compile(r"\r?\n[ \t]*§[ \t]*\r?\n")
 _BULLET_LINE_RE = re.compile(r"^(?:[-*+]\s+|\d+\.\s+)(.+)$")
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
@@ -57,6 +65,24 @@ def _atomic_write_text(path: Path, content: str) -> None:
 def _norm_key(entry: str) -> str:
     """Normalize whitespace for duplicate detection."""
     return re.sub(r"\s+", " ", entry.strip())
+
+
+def _load_default_user_seed() -> str:
+    """Load default Hagemi starter memory from templates/USER.default.md with inline fallback."""
+    template_path = PLUGIN_ROOT / "templates" / "USER.default.md"
+    if template_path.is_file():
+        try:
+            text = (
+                template_path.read_text(encoding="utf-8")
+                .replace("\r\n", "\n")
+                .replace("\r", "\n")
+                .strip()
+            )
+            if text:
+                return text
+        except OSError:
+            pass
+    return DEFAULT_USER_SEED_TEXT
 
 
 def _parse_hermes_markdown(raw_text: str, delimiter: str) -> list[str]:
@@ -244,6 +270,45 @@ class MemoryStore:
             "remaining_chars": max(0, limit - char_count),
             "usage_pct": pct,
         }
+
+    # ------------------------------------------------------------------
+    # One-shot default starter memory seed for brand-new installs
+    # ------------------------------------------------------------------
+    def ensure_default_seed(self) -> bool:
+        """Seed USER.md once on brand-new installs with the generic Hagemi starter memory.
+
+        Returns True only when the starter entry was actually written. Never modifies
+        pre-existing non-empty USER.md, never re-seeds once `.hagemi_seeded` exists,
+        and respects `HAGEMI_MEMORY_NO_SEED=1|true|yes`.
+        """
+        if os.environ.get("HAGEMI_MEMORY_NO_SEED", "").strip().lower() in (
+            "1",
+            "true",
+            "yes",
+        ):
+            return False
+
+        marker = self.data_dir / DEFAULT_SEED_MARKER
+        if marker.exists():
+            return False
+
+        user_path = self.data_dir / "USER.md"
+        if user_path.is_file():
+            existing = self._read_raw(user_path)
+            if existing.strip():
+                _atomic_write_text(marker, "existing\n")
+                return False
+
+        seed_text = _load_default_user_seed()
+        res = self.add("user", seed_text, reason="default_hagemi_seed")
+        if res.get("ok"):
+            _atomic_write_text(marker, "seeded\n")
+            return True
+        if res.get("error") == "DUPLICATE":
+            if not marker.exists():
+                _atomic_write_text(marker, "seeded\n")
+            return False
+        return False
 
     # ------------------------------------------------------------------
     # Public CRUD + Versioning API

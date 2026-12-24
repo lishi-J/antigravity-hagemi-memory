@@ -267,6 +267,10 @@ class PanelHandler(BaseHTTPRequestHandler):
 
     def _boot(self, qs: dict[str, list[str]]) -> None:
         _, cfg, db, st = self._ctx()
+        try:
+            st.ensure_default_seed()
+        except Exception:
+            pass
         ws = _ws((qs.get("workspace") or [""])[0])
         stats = db.get_stats(workspace_path=ws or None)
         vec = stats.get("vector") or db.get_vector_stats(cfg)

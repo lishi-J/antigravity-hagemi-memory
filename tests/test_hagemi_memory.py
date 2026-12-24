@@ -90,7 +90,7 @@ def _build_realistic_transcript_turn1() -> list[dict[str, Any]]:
             "created_at": "2026-12-24T11:01:26Z",
             "content": (
                 "<USER_REQUEST>\n"
-                "请帮我排查 ChannelGateway 的数据库迁移异常交接问题\n"
+                "请帮我排查 OrderGateway 的数据库迁移订单状态机问题\n"
                 "</USER_REQUEST>\n"
                 "<ADDITIONAL_METADATA>\n"
                 "The current local time is: 2026-12-24T19:01:26+08:00.\n"
@@ -108,11 +108,11 @@ def _build_realistic_transcript_turn1() -> list[dict[str, Any]]:
             "status": "DONE",
             "created_at": "2026-12-24T11:01:30Z",
             "model": "gemini-4-neon-xhigh",
-            "thinking": "Inspecting migration files and ChannelGateway service.",
+            "thinking": "Inspecting migration files and OrderGateway service.",
             "tool_calls": [
                 {
                     "name": "read_file",
-                    "args": {"Path": "services/trade-service/ChannelGatewayService.java"},
+                    "args": {"Path": "services/trade-service/OrderGatewayService.java"},
                 },
                 {
                     "name": "run_command",
@@ -139,8 +139,8 @@ def _build_realistic_transcript_turn1() -> list[dict[str, Any]]:
             "created_at": "2026-12-24T11:01:45Z",
             "model": "gemini-4-neon-xhigh",
             "content": (
-                "已定位问题：V8 数据库迁移脚本缺少联合索引，导致 ChannelGateway "
-                "在异常交接场景下发生死锁。修复方案是补充索引并加幂等校验。"
+                "已定位问题：V8 数据库迁移脚本缺少联合索引，导致 OrderGateway "
+                "在订单状态机场景下发生死锁。修复方案是补充索引并加幂等校验。"
             ),
         },
     ]
@@ -246,7 +246,7 @@ def _semantic_mock_vector(text: str) -> list[float]:
             "deadlock",
             "row-lock",
             "死锁",
-            "异常交接",
+            "订单状态机",
             "数据库迁移",
         )
     ):
@@ -499,11 +499,17 @@ class IsolatedHagemiTestCase(unittest.TestCase):
 
         self._saved_env = {
             k: os.environ.get(k)
-            for k in ("HAGEMI_MEMORY_DATA_DIR", "HERMES_MEMORY_DATA_DIR", "PLUGIN_DATA")
+            for k in (
+                "HAGEMI_MEMORY_DATA_DIR",
+                "HERMES_MEMORY_DATA_DIR",
+                "PLUGIN_DATA",
+                "HAGEMI_MEMORY_NO_SEED",
+            )
         }
         os.environ["HAGEMI_MEMORY_DATA_DIR"] = str(self.data_dir)
         os.environ.pop("HERMES_MEMORY_DATA_DIR", None)
         os.environ.pop("PLUGIN_DATA", None)
+        os.environ.pop("HAGEMI_MEMORY_NO_SEED", None)
         self._dbs_to_close: list[Any] = []
 
     def tearDown(self) -> None:
@@ -528,6 +534,7 @@ class IsolatedHagemiTestCase(unittest.TestCase):
         env["HAGEMI_MEMORY_DATA_DIR"] = str(self.data_dir)
         env.pop("HERMES_MEMORY_DATA_DIR", None)
         env.pop("PLUGIN_DATA", None)
+        env.pop("HAGEMI_MEMORY_NO_SEED", None)
         env["PYTHONUNBUFFERED"] = "1"
         env["PYTHONIOENCODING"] = "utf-8"
         env["PYTHONUTF8"] = "1"
@@ -648,8 +655,8 @@ class TestConfigSecurityAndCJK(IsolatedHagemiTestCase):
 
     def test_cjk_tokenizer_and_fts_query_safety(self) -> None:
         _, _, cjk, _, _, _, _ = _import_core_modules()
-        tokenized = cjk.tokenize_for_fts("数据库迁移 ChannelGateway 异常交接")
-        for tok in ("数据", "据库", "迁移", "异常", "交接", "ChannelGateway"):
+        tokenized = cjk.tokenize_for_fts("数据库迁移 OrderGateway 订单状态机")
+        for tok in ("数据", "据库", "迁移", "订单", "状态", "态机", "OrderGateway"):
             self.assertIn(tok, tokenized)
 
         conn = sqlite3.connect(":memory:")
@@ -658,13 +665,13 @@ class TestConfigSecurityAndCJK(IsolatedHagemiTestCase):
             conn.execute("INSERT INTO t(body) VALUES (?)", (tokenized,))
             adversarial_queries = [
                 "数据库迁移",
-                "异常交接",
-                "ChannelGateway",
+                "订单状态机",
+                "OrderGateway",
                 '"unclosed quote',
                 "AND OR NOT NEAR",
                 "foo:bar (baz) * ^ - + ~",
                 '"" () [] {} / \\ | ! @ # $ % & = ?',
-                '数据库迁移 AND "异常交接" (ChannelGateway)*',
+                '数据库迁移 AND "订单状态机" (OrderGateway)*',
                 "",
                 "   ",
             ]
@@ -673,7 +680,7 @@ class TestConfigSecurityAndCJK(IsolatedHagemiTestCase):
                     expr = cjk.build_fts_query(q)
                     if expr:
                         rows = conn.execute("SELECT body FROM t WHERE t MATCH ?", (expr,)).fetchall()
-                        if q in ("数据库迁移", "异常交接", "ChannelGateway"):
+                        if q in ("数据库迁移", "订单状态机", "OrderGateway"):
                             self.assertGreaterEqual(len(rows), 1)
         finally:
             conn.close()
@@ -843,7 +850,7 @@ class TestDBSearchSkillsAndMigration(IsolatedHagemiTestCase):
 
         n1 = self.db.vault_save(
             title="数据库迁移排查记录",
-            content="V8 迁移脚本在 ChannelGateway 异常交接时触发了行锁冲突，通过联合索引修复。",
+            content="V8 迁移脚本在 OrderGateway 订单状态机时触发了行锁冲突，通过联合索引修复。",
             tags=["mysql", "migration"],
             workspace_path=self.ws,
             source_conversation_id="conv-1",
@@ -860,7 +867,7 @@ class TestDBSearchSkillsAndMigration(IsolatedHagemiTestCase):
         )
         self.assertTrue(n2.get("ok"), n2)
 
-        for q in ("数据库迁移", "异常交接", "ChannelGateway"):
+        for q in ("数据库迁移", "订单状态机", "OrderGateway"):
             with self.subTest(query=q):
                 hits = self.db.vault_search(q, workspace_path=self.ws)
                 self.assertGreaterEqual(len(hits), 1)
@@ -873,7 +880,7 @@ class TestDBSearchSkillsAndMigration(IsolatedHagemiTestCase):
             self.assertIsInstance(self.db.vault_search(weird), list)
 
         self.assertTrue(self.db.vault_delete(note_id).get("ok"))
-        self.assertEqual(len(self.db.vault_search("异常交接")), 0)
+        self.assertEqual(len(self.db.vault_search("订单状态机")), 0)
 
     def test_incremental_transcript_indexing_and_session_search(self) -> None:
         transcript = self.tmp_root / "transcript.jsonl"
@@ -886,8 +893,8 @@ class TestDBSearchSkillsAndMigration(IsolatedHagemiTestCase):
         sess = self.db.session_get("conv-inc-001")
         all_text = json.dumps(sess, ensure_ascii=False)
         self.assertIn("数据库迁移", all_text)
-        self.assertIn("ChannelGateway", all_text)
-        self.assertIn("异常交接", all_text)
+        self.assertIn("OrderGateway", all_text)
+        self.assertIn("订单状态机", all_text)
         self.assertNotIn("BULKY_GENERIC_NOISE_MARKER_XYZ123", all_text)
         self.assertNotIn("UNIQUE_METADATA_NOISE_TOKEN_998877", all_text)
         self.assertNotIn("UNIQUE_SETTINGS_NOISE_554433", all_text)
@@ -928,7 +935,7 @@ class TestDBSearchSkillsAndMigration(IsolatedHagemiTestCase):
         self.assertEqual(msg_count_t2, msg_count_t1 + 2)
         self.assertTrue(any(i["conversation_id"] == "conv-inc-001" for i in self.db.review_queue_list("pending")))
 
-        for q in ("数据库迁移", "异常交接", "ChannelGateway", "RefundIdempotencyKey", "退款回调"):
+        for q in ("数据库迁移", "订单状态机", "OrderGateway", "RefundIdempotencyKey", "退款回调"):
             hits = self.db.session_search(q, workspace_path=self.ws)
             self.assertTrue(any(h["conversation_id"] == "conv-inc-001" for h in hits), (q, hits))
 
@@ -1023,7 +1030,7 @@ class TestDBSearchSkillsAndMigration(IsolatedHagemiTestCase):
         long_entries.append("- Secret leak: " + "sk-" + "X" * 32)
         (hermes_dir / "MEMORY.md").write_text("\n".join(long_entries) + "\n", encoding="utf-8")
         (self.workspace_dir / ".hermes.md").write_text(
-            "# Project Memory\n- Stack: Spring Boot + Vue 3\n- Gateway: ChannelGateway\n",
+            "# Project Memory\n- Stack: Spring Boot + Vue 3\n- Gateway: OrderGateway\n",
             encoding="utf-8",
         )
 
@@ -1032,7 +1039,7 @@ class TestDBSearchSkillsAndMigration(IsolatedHagemiTestCase):
         self.assertIn("Alex", self.store.read("user")["content"])
         self.assertLessEqual(len(self.store.read("memory")["content"]), 2200)
         self.assertNotIn("sk-" + "XXXX", self.store.read("memory")["content"])
-        self.assertIn("ChannelGateway", self.store.read("project", workspace_path=self.ws)["content"])
+        self.assertIn("OrderGateway", self.store.read("project", workspace_path=self.ws)["content"])
 
         vault_hits = self.db.vault_search("Milestone 24") or self.db.vault_search("数据库迁移")
         self.assertGreaterEqual(len(vault_hits), 1)
@@ -1085,7 +1092,7 @@ class TestSemanticVectorLayer(IsolatedHagemiTestCase):
         self._dbs_to_close.append(db)
         ws = str(self.workspace_dir)
         self.assertTrue(
-            db.vault_save("数据库迁移排查", "ChannelGateway 异常交接死锁分析。", workspace_path=ws)["ok"]
+            db.vault_save("数据库迁移排查", "OrderGateway 订单状态机死锁分析。", workspace_path=ws)["ok"]
         )
         t_path = self.tmp_root / "t_off.jsonl"
         _write_jsonl(t_path, _build_realistic_transcript_turn1())
@@ -1096,10 +1103,10 @@ class TestSemanticVectorLayer(IsolatedHagemiTestCase):
 
         v_hits = db.vault_search("数据库迁移", workspace_path=ws, search_mode="hybrid")
         self.assertEqual(v_hits[0]["search_mode_used"], "fts")
-        s_hits = db.session_search("异常交接", workspace_path=ws, search_mode="hybrid")
+        s_hits = db.session_search("订单状态机", workspace_path=ws, search_mode="hybrid")
         self.assertEqual(s_hits[0]["search_mode_used"], "fts")
         self.assertEqual(db.vault_search("数据库迁移", workspace_path=ws, search_mode="semantic"), [])
-        self.assertEqual(db.session_search("异常交接", workspace_path=ws, search_mode="semantic"), [])
+        self.assertEqual(db.session_search("订单状态机", workspace_path=ws, search_mode="semantic"), [])
 
     def test_local_hash_embeddings_dedupe_hybrid_model_key_isolation_and_delete(self) -> None:
         config, _, _, semantic_mod, db_mod, _, _ = _import_core_modules()
@@ -1113,8 +1120,8 @@ class TestSemanticVectorLayer(IsolatedHagemiTestCase):
         self._dbs_to_close.append(db)
         ws = str(self.workspace_dir)
         n1 = db.vault_save(
-            "ChannelGateway 数据库迁移死锁笔记",
-            "V8 Flyway migration deadlock occurred during ChannelGateway handoff; fixed with composite index.",
+            "OrderGateway 数据库迁移死锁笔记",
+            "V8 Flyway migration deadlock occurred during OrderGateway handoff; fixed with composite index.",
             tags=["db"],
             workspace_path=ws,
         )
@@ -1143,8 +1150,8 @@ class TestSemanticVectorLayer(IsolatedHagemiTestCase):
         db.index_transcript("conv-local-1", str(t_path), ws, "gemini-4")
         self.assertGreaterEqual(db.semantic_reindex(scope="sessions", force=False)["embedded"], 1)
 
-        self.assertEqual(db.vault_search("数据库迁移 ChannelGateway", workspace_path=ws, search_mode="hybrid")[0]["search_mode_used"], "hybrid")
-        self.assertEqual(db.session_search("异常交接 死锁", workspace_path=ws, search_mode="hybrid")[0]["search_mode_used"], "hybrid")
+        self.assertEqual(db.vault_search("数据库迁移 OrderGateway", workspace_path=ws, search_mode="hybrid")[0]["search_mode_used"], "hybrid")
+        self.assertEqual(db.session_search("订单状态机 死锁", workspace_path=ws, search_mode="hybrid")[0]["search_mode_used"], "hybrid")
 
         # Model key isolation
         with contextlib.closing(sqlite3.connect(self.data_dir / "state.db")) as conn:
@@ -1154,7 +1161,7 @@ class TestSemanticVectorLayer(IsolatedHagemiTestCase):
                 (struct.pack("<3f", 1.0, 0.0, 0.0),),
             )
             conn.commit()
-        vec_hits = db.vector_search("vault", "数据库迁移 ChannelGateway", engine, limit=10)
+        vec_hits = db.vector_search("vault", "数据库迁移 OrderGateway", engine, limit=10)
         self.assertTrue(all(h["item_id"] != "999999" for h in vec_hits))
 
         # vault_delete removes embedding
@@ -1434,15 +1441,15 @@ class TestAutoReviewEngine(IsolatedHagemiTestCase):
                 "Leaked key " + "sk-" + "SecretShouldBeBlockedByPostLLMScan12345",
             ],
             "memory_adds": ["Always add composite indexes before Flyway V8 migrations."],
-            "project_adds": ["ChannelGateway requires idempotency keys on handoff retries."],
+            "project_adds": ["OrderGateway requires idempotency keys on handoff retries."],
             "vault_notes": [
                 {
                     "title": "Flyway V8 Row-Lock Analysis",
-                    "content": "Root cause: missing composite index caused deadlock during ChannelGateway handoff.",
+                    "content": "Root cause: missing composite index caused deadlock during OrderGateway handoff.",
                     "tags": ["flyway", "deadlock"],
                 }
             ],
-            "summary": "Extracted Flyway V8 migration and ChannelGateway lessons via Gemini.",
+            "summary": "Extracted Flyway V8 migration and OrderGateway lessons via Gemini.",
         }
 
         with MockAutoReviewLLMServer(gemini_payload, expected_gemini_key="test-ar-gemini-key") as srv:
@@ -1476,7 +1483,7 @@ class TestAutoReviewEngine(IsolatedHagemiTestCase):
             self.assertTrue(any(":generateContent" in r["path"] for r in srv.requests))
 
         self.assertIn("composite indexes", self.store.read("memory")["content"])
-        self.assertIn("ChannelGateway requires idempotency", self.store.read("project", workspace_path=self.ws)["content"])
+        self.assertIn("OrderGateway requires idempotency", self.store.read("project", workspace_path=self.ws)["content"])
         self.assertGreaterEqual(len(self.db.vault_search("Flyway V8 Row-Lock")), 1)
         self.assertGreaterEqual(len(self.db.vault_search("ultra-concise Chinese")), 1)
         self.assertEqual(self.db.review_queue_get("conv-ar-llm-gem")["status"], "reviewed")
@@ -1641,7 +1648,7 @@ class TestHooksSubprocessE2E(IsolatedHagemiTestCase):
         self._dbs_to_close.append(db)
         store = store_mod.MemoryStore(self.data_dir, db=db)
         store.add("user", "偏好中文交流与严格测试")
-        store.add("project", "核心网关 ChannelGateway", workspace_path=str(self.workspace_dir))
+        store.add("project", "核心网关 OrderGateway", workspace_path=str(self.workspace_dir))
         _close_db(db)
 
         rc, out, err, elapsed = self._run_hook(
@@ -1663,7 +1670,7 @@ class TestHooksSubprocessE2E(IsolatedHagemiTestCase):
         msg = data["injectSteps"][0]["systemMessage"]["systemMessage"]
         self.assertIn("[Hagemi Memory — Frozen Session Snapshot]", msg)
         self.assertIn("偏好中文交流与严格测试", msg)
-        self.assertIn("ChannelGateway", msg)
+        self.assertIn("OrderGateway", msg)
 
     def test_pre_invocation_gating_proto3_omitted_zero_and_debounce(self) -> None:
         (self.data_dir / "config.json").write_text(json.dumps({"nudge_interval_turns": 2}), encoding="utf-8")
@@ -1820,14 +1827,14 @@ class TestMCPServer22ToolsSubprocessE2E(IsolatedHagemiTestCase):
         "auto_review_run",
     }
 
-    def _start_server(self) -> subprocess.Popen[bytes]:
+    def _start_server(self, extra_env: dict[str, str] | None = None) -> subprocess.Popen[bytes]:
         return subprocess.Popen(
             [sys.executable, "-X", "utf8", str(SCRIPTS_DIR / "mcp_server.py")],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             cwd=str(PLUGIN_ROOT),
-            env=self._subproc_env(),
+            env=self._subproc_env(extra_env),
         )
 
     def _rpc(
@@ -1861,7 +1868,7 @@ class TestMCPServer22ToolsSubprocessE2E(IsolatedHagemiTestCase):
         db.index_transcript("conv-mcp-001", str(t_path), ws, "gemini-4")
         _close_db(db)
 
-        proc = self._start_server()
+        proc = self._start_server({"HAGEMI_MEMORY_NO_SEED": "1"})
         try:
             # 1. initialize -> hagemi-memory v1.0.0
             init = self._rpc(
@@ -2488,7 +2495,11 @@ function findAll(node, pred, acc = []) {
             stderr=subprocess.PIPE,
             cwd=str(PANEL_DIR),
             env=self._subproc_env(
-                {"ANTIGRAVITY_SIDECAR_WEB_PORT": str(port), "ANTIGRAVITY_SIDECAR_UI_TOKEN": token}
+                {
+                    "ANTIGRAVITY_SIDECAR_WEB_PORT": str(port),
+                    "ANTIGRAVITY_SIDECAR_UI_TOKEN": token,
+                    "HAGEMI_MEMORY_NO_SEED": "1",
+                }
             ),
         )
         try:
@@ -2610,13 +2621,13 @@ function findAll(node, pred, acc = []) {
 
             # Memory add/replace/rollback, Vault save/search/delete, Vector config/test/reindex, 413 guard
             c_vs, _, b_vs = self._http_req(
-                base_url, "POST", "/api/vault/save", headers=auth_hdr, body={"title": "Sidecar 笔记", "content": "ChannelGateway 索引优化。", "workspace_path": ws}
+                base_url, "POST", "/api/vault/save", headers=auth_hdr, body={"title": "Sidecar 笔记", "content": "OrderGateway 索引优化。", "workspace_path": ws}
             )
             nid = int(json.loads(b_vs)["id"])
             self.assertEqual(self._http_req(base_url, "POST", "/api/vector/config", headers=auth_hdr, body={"mode": "local_hash", "dim": 256, "min_similarity": 0.05})[0], 200)
             self.assertTrue(json.loads(self._http_req(base_url, "POST", "/api/vector/test", headers=auth_hdr, body={})[2])["ok"])
             self.assertTrue(json.loads(self._http_req(base_url, "POST", "/api/vector/reindex", headers=auth_hdr, body={"scope": "all", "force": True})[2])["ok"])
-            c_srch, _, b_srch = self._http_req(base_url, "GET", f"/api/search?q={urllib.parse.quote('ChannelGateway')}&scope=all&mode=hybrid&workspace={urllib.parse.quote(ws)}", headers=auth_hdr)
+            c_srch, _, b_srch = self._http_req(base_url, "GET", f"/api/search?q={urllib.parse.quote('OrderGateway')}&scope=all&mode=hybrid&workspace={urllib.parse.quote(ws)}", headers=auth_hdr)
             self.assertEqual(c_srch, 200)
             self.assertEqual(json.loads(b_srch)["search_mode_used"], "hybrid")
             self.assertEqual(self._http_req(base_url, "POST", "/api/vault/delete", headers=auth_hdr, body={"note_id": nid})[0], 200)
@@ -2739,12 +2750,341 @@ class TestManifestAssetsDocsAndRelease(unittest.TestCase):
                     "sidecar://hagemi-memory/panel/",
                     "https://github.com/lishi-J/antigravity-hagemi-memory",
                     "Hermes Agent",
+                    "templates/USER.default.md",
+                    "HAGEMI_MEMORY_NO_SEED",
                 ):
                     self.assertIn(tok, txt, f"{label} missing {tok!r}")
         self.assertIn("[简体中文](README.zh-CN.md)", en_txt)
         self.assertIn("**English**", en_txt)
         self.assertIn("[English](README.md)", zh_txt)
         self.assertIn("**简体中文**", zh_txt)
+
+
+class TestDefaultHagemiSeed(IsolatedHagemiTestCase):
+    """Tests for one-shot default Hagemi starter memory on brand-new installs
+    (running WITHOUT HAGEMI_MEMORY_NO_SEED across store, SessionStart hook, MCP, and Sidecar).
+    """
+
+    def _assert_clean_generic_seed(self, text: str) -> None:
+        _, security, _, _, _, _, _ = _import_core_modules()
+        self.assertIn("哈基米", text)
+        self.assertIn("默认伙伴人设", text)
+        self.assertIn("大号猫猫", text)
+        self.assertIn("诤友", text)
+        self.assertTrue(security.scan_content(text)["ok"], "Default seed must pass security scanner")
+        # Zero personal host paths, private IPs, or personal identifiers
+        self.assertIsNone(re.search(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", text), "Seed must not contain IP addresses")
+        self.assertIsNone(re.search(r"[A-Za-z]:\\", text), "Seed must not contain Windows drive paths")
+        self.assertNotIn("/Users/", text)
+        self.assertNotIn("/home/", text)
+        self.assertNotIn("@", text)
+
+    def test_template_file_utf8_lf_and_generic(self) -> None:
+        tpl = PLUGIN_ROOT / "templates" / "USER.default.md"
+        self.assertTrue(tpl.is_file(), f"Missing template: {tpl}")
+        raw_bytes = tpl.read_bytes()
+        self.assertNotIn(b"\r", raw_bytes, "templates/USER.default.md must use LF line endings")
+        text = raw_bytes.decode("utf-8").strip()
+        self.assertGreater(len(text), 40)
+        self.assertLessEqual(len(text), 1375)
+        self._assert_clean_generic_seed(text)
+
+    def test_store_ensure_default_seed_one_shot_preserve_existing_disable_and_fallback(self) -> None:
+        _, _, _, _, db_mod, store_mod, _ = _import_core_modules()
+        self.assertNotIn("HAGEMI_MEMORY_NO_SEED", os.environ)
+
+        # 1. Fresh install -> seeds once, creates .hagemi_seeded, logs revision
+        db = db_mod.MemoryDB(self.data_dir)
+        self._dbs_to_close.append(db)
+        store = store_mod.MemoryStore(self.data_dir, db=db)
+
+        self.assertTrue(store.ensure_default_seed())
+        marker = self.data_dir / ".hagemi_seeded"
+        self.assertTrue(marker.is_file())
+        user_data = store.read("user")
+        self.assertEqual(user_data["entry_count"], 1)
+        self._assert_clean_generic_seed(user_data["content"])
+
+        revs = db.list_revisions(target="user", limit=5)
+        self.assertGreaterEqual(len(revs), 1)
+        self.assertEqual(revs[0]["reason"], "default_hagemi_seed")
+
+        # 2. Repeat call -> no-op (False)
+        self.assertFalse(store.ensure_default_seed())
+        self.assertEqual(store.read("user")["entry_count"], 1)
+
+        # 3. Edit & remove USER.md afterwards -> NEVER re-seeded (one-shot marker respected)
+        self.assertTrue(store.replace("user", "哈基米", "自定义助手名称")["ok"])
+        self.assertFalse(store.ensure_default_seed())
+        self.assertEqual(store.read("user")["entry_count"], 1)
+        self.assertIn("自定义助手名称", store.read("user")["content"])
+
+        self.assertTrue(store.remove("user", "自定义助手名称")["ok"])
+        self.assertEqual(store.read("user")["entry_count"], 0)
+        self.assertFalse(store.ensure_default_seed())
+        self.assertEqual(store.read("user")["entry_count"], 0)
+
+        # Even if USER.md file is deleted from disk, .hagemi_seeded prevents re-seeding
+        (self.data_dir / "USER.md").unlink(missing_ok=True)
+        self.assertFalse(store.ensure_default_seed())
+        self.assertFalse((self.data_dir / "USER.md").exists())
+
+        # 4. Pre-existing USER.md (no marker yet) -> NEVER modified/overwritten, writes marker
+        pre_dir = self.tmp_root / "preexisting_data"
+        pre_dir.mkdir(parents=True, exist_ok=True)
+        original_user = "Existing user profile entry A\n§\nExisting user profile entry B"
+        (pre_dir / "USER.md").write_text(original_user, encoding="utf-8", newline="\n")
+        pre_db = db_mod.MemoryDB(pre_dir)
+        self._dbs_to_close.append(pre_db)
+        pre_store = store_mod.MemoryStore(pre_dir, db=pre_db)
+
+        self.assertFalse(pre_store.ensure_default_seed())
+        self.assertTrue((pre_dir / ".hagemi_seeded").is_file())
+        self.assertEqual((pre_dir / "USER.md").read_text(encoding="utf-8"), original_user)
+        self.assertEqual(pre_store.read("user")["entry_count"], 2)
+        self.assertNotIn("哈基米", pre_store.read("user")["content"])
+
+        # 5. HAGEMI_MEMORY_NO_SEED=1 / true / yes disables seeding cleanly
+        for flag in ("1", "true", "YES"):
+            with self.subTest(flag=flag):
+                no_seed_dir = self.tmp_root / f"no_seed_{flag.lower()}"
+                no_seed_dir.mkdir(parents=True, exist_ok=True)
+                ns_db = db_mod.MemoryDB(no_seed_dir)
+                self._dbs_to_close.append(ns_db)
+                ns_store = store_mod.MemoryStore(no_seed_dir, db=ns_db)
+                with mock.patch.dict(os.environ, {"HAGEMI_MEMORY_NO_SEED": flag}, clear=False):
+                    self.assertFalse(ns_store.ensure_default_seed())
+                self.assertFalse((no_seed_dir / "USER.md").exists())
+                self.assertFalse((no_seed_dir / ".hagemi_seeded").exists())
+
+        # 6. Safe inline fallback if templates/USER.default.md is missing
+        fb_dir = self.tmp_root / "fallback_seed_data"
+        fb_dir.mkdir(parents=True, exist_ok=True)
+        fb_db = db_mod.MemoryDB(fb_dir)
+        self._dbs_to_close.append(fb_db)
+        fb_store = store_mod.MemoryStore(fb_dir, db=fb_db)
+        empty_plugin_root = self.tmp_root / "missing_templates_root"
+        empty_plugin_root.mkdir(parents=True, exist_ok=True)
+        with mock.patch.object(store_mod, "PLUGIN_ROOT", empty_plugin_root):
+            self.assertTrue(fb_store.ensure_default_seed())
+        self.assertEqual(fb_store.read("user")["entry_count"], 1)
+        self._assert_clean_generic_seed(fb_store.read("user")["content"])
+
+    def test_session_start_hook_seeds_once_no_reseed_and_preserves_existing(self) -> None:
+        def run_session_start(target_data_dir: Path) -> dict[str, Any]:
+            env = self._subproc_env({"HAGEMI_MEMORY_DATA_DIR": str(target_data_dir)})
+            env.pop("HAGEMI_MEMORY_NO_SEED", None)
+            proc = subprocess.run(
+                [sys.executable, "-X", "utf8", "./scripts/hook_handler.py", "SessionStart"],
+                input=json.dumps(
+                    {
+                        "conversationId": "conv-seed-ss-1",
+                        "workspacePaths": [str(self.workspace_dir)],
+                        "hookEventName": "SessionStart",
+                        "cwd": str(self.workspace_dir),
+                    },
+                    ensure_ascii=False,
+                ),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                cwd=str(PLUGIN_ROOT),
+                env=env,
+                timeout=15,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            return json.loads(proc.stdout.strip())
+
+        # 1. Fresh install SessionStart auto-seeds USER.md
+        resp1 = run_session_start(self.data_dir)
+        msg1 = resp1["injectSteps"][0]["systemMessage"]["systemMessage"]
+        self._assert_clean_generic_seed(msg1)
+        self.assertTrue((self.data_dir / ".hagemi_seeded").is_file())
+
+        _, _, _, _, db_mod, store_mod, _ = _import_core_modules()
+        db = db_mod.MemoryDB(self.data_dir)
+        self._dbs_to_close.append(db)
+        store = store_mod.MemoryStore(self.data_dir, db=db)
+        self.assertEqual(store.read("user")["entry_count"], 1)
+
+        # 2. Removing USER.md entry does NOT re-seed on subsequent SessionStart
+        self.assertTrue(store.remove("user", "哈基米")["ok"])
+        _close_db(db)
+        resp2 = run_session_start(self.data_dir)
+        msg2 = resp2["injectSteps"][0]["systemMessage"]["systemMessage"]
+        self.assertNotIn("哈基米", msg2)
+        self.assertEqual((self.data_dir / "USER.md").read_text(encoding="utf-8").strip(), "")
+
+        # 3. Pre-existing USER.md is NEVER overwritten by SessionStart
+        pre_dir = self.tmp_root / "hook_preexisting"
+        pre_dir.mkdir(parents=True, exist_ok=True)
+        custom_txt = "Pre-existing personal preference: Vim keybindings"
+        (pre_dir / "USER.md").write_text(custom_txt, encoding="utf-8", newline="\n")
+        resp_pre = run_session_start(pre_dir)
+        msg_pre = resp_pre["injectSteps"][0]["systemMessage"]["systemMessage"]
+        self.assertIn(custom_txt, msg_pre)
+        self.assertNotIn("哈基米", msg_pre)
+        self.assertEqual((pre_dir / "USER.md").read_text(encoding="utf-8"), custom_txt)
+        self.assertTrue((pre_dir / ".hagemi_seeded").is_file())
+
+    def test_mcp_server_seeds_once_and_does_not_reseed_after_remove(self) -> None:
+        def call_mcp(requests: list[dict[str, Any]], target_data_dir: Path) -> list[dict[str, Any]]:
+            env = self._subproc_env({"HAGEMI_MEMORY_DATA_DIR": str(target_data_dir)})
+            env.pop("HAGEMI_MEMORY_NO_SEED", None)
+            proc = subprocess.Popen(
+                [sys.executable, "-X", "utf8", str(SCRIPTS_DIR / "mcp_server.py")],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                cwd=str(PLUGIN_ROOT),
+                env=env,
+            )
+            replies: list[dict[str, Any]] = []
+            try:
+                assert proc.stdin is not None and proc.stdout is not None
+                for req in requests:
+                    proc.stdin.write((json.dumps(req, ensure_ascii=False) + "\n").encode("utf-8"))
+                    proc.stdin.flush()
+                    line = proc.stdout.readline()
+                    if not line:
+                        err_txt = proc.stderr.read().decode("utf-8", "replace") if proc.stderr else ""
+                        self.fail(f"MCP server closed stdout unexpectedly; stderr={err_txt}")
+                    replies.append(json.loads(line.decode("utf-8")))
+                proc.stdin.close()
+                self.assertEqual(proc.wait(timeout=10), 0)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(timeout=5)
+                for pipe in (proc.stdin, proc.stdout, proc.stderr):
+                    if pipe and not pipe.closed:
+                        pipe.close()
+            return replies
+
+        # 1. Fresh MCP startup seeds USER.md with 1 entry, then remove it via MCP
+        r1 = call_mcp(
+            [
+                {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "memory_read", "arguments": {"target": "user"}}},
+                {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "memory_remove", "arguments": {"target": "user", "old_text": "哈基米"}}},
+            ],
+            self.data_dir,
+        )
+        read_first = json.loads(r1[0]["result"]["content"][0]["text"])
+        self.assertEqual(read_first["entry_count"], 1)
+        self._assert_clean_generic_seed(read_first["content"])
+        self.assertTrue((self.data_dir / ".hagemi_seeded").is_file())
+        rm_res = json.loads(r1[1]["result"]["content"][0]["text"])
+        self.assertTrue(rm_res["ok"])
+        self.assertEqual(rm_res["entry_count"], 0)
+
+        # 2. Restarting a brand-new MCP server on the same data_dir does NOT re-seed
+        r2 = call_mcp(
+            [
+                {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "memory_read", "arguments": {"target": "user"}}},
+            ],
+            self.data_dir,
+        )
+        read_second = json.loads(r2[0]["result"]["content"][0]["text"])
+        self.assertEqual(read_second["entry_count"], 0)
+        self.assertEqual(read_second["content"], "")
+
+    def test_sidecar_bootstrap_seeds_once_no_reseed_and_preserves_existing(self) -> None:
+        def http_json(base_url: str, method: str, path: str, token: str, body: dict[str, Any] | None = None) -> tuple[int, dict[str, Any]]:
+            headers = {"x-sidecar-token": token}
+            data: bytes | None = None
+            if body is not None:
+                data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+                headers["Content-Type"] = "application/json; charset=utf-8"
+            req = urllib.request.Request(base_url + path, data=data, headers=headers, method=method)
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                return resp.status, json.loads(resp.read().decode("utf-8"))
+
+        def start_panel(target_data_dir: Path, port: int, token: str) -> subprocess.Popen[bytes]:
+            env = self._subproc_env(
+                {
+                    "HAGEMI_MEMORY_DATA_DIR": str(target_data_dir),
+                    "ANTIGRAVITY_SIDECAR_WEB_PORT": str(port),
+                    "ANTIGRAVITY_SIDECAR_UI_TOKEN": token,
+                }
+            )
+            env.pop("HAGEMI_MEMORY_NO_SEED", None)
+            proc = subprocess.Popen(
+                [sys.executable, "-X", "utf8", str(PANEL_DIR / "server.py")],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                cwd=str(PANEL_DIR),
+                env=env,
+            )
+            base_url = f"http://127.0.0.1:{port}"
+            deadline = time.monotonic() + 8.0
+            while time.monotonic() < deadline:
+                if proc.poll() is not None:
+                    self.fail(f"Sidecar exited early: {proc.stderr.read().decode('utf-8', 'replace') if proc.stderr else ''}")
+                try:
+                    with urllib.request.urlopen(base_url + "/health", timeout=2) as r:
+                        if r.status == 200:
+                            return proc
+                except Exception:
+                    time.sleep(0.1)
+            self.fail("Sidecar failed to start in time")
+            return proc
+
+        def stop_panel(proc: subprocess.Popen[bytes]) -> None:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=5)
+            for pipe in (proc.stdout, proc.stderr):
+                if pipe and not pipe.closed:
+                    pipe.close()
+
+        # 1. Fresh install -> /api/bootstrap seeds USER.md once; removing it never re-seeds
+        port1 = _find_free_port()
+        tok1 = "seed-panel-token-1"
+        base1 = f"http://127.0.0.1:{port1}"
+        p1 = start_panel(self.data_dir, port1, tok1)
+        try:
+            code, boot1 = http_json(base1, "GET", "/api/bootstrap", tok1)
+            self.assertEqual(code, 200)
+            self.assertEqual(boot1["user"]["entry_count"], 1)
+            self._assert_clean_generic_seed(boot1["user"]["content"])
+            self.assertTrue((self.data_dir / ".hagemi_seeded").is_file())
+
+            c_rm, rm_data = http_json(
+                base1, "POST", "/api/memory/remove", tok1, body={"target": "user", "old_text": "哈基米"}
+            )
+            self.assertEqual(c_rm, 200)
+            self.assertTrue(rm_data["ok"])
+            self.assertEqual(rm_data["entry_count"], 0)
+
+            code2, boot2 = http_json(base1, "GET", "/api/bootstrap", tok1)
+            self.assertEqual(code2, 200)
+            self.assertEqual(boot2["user"]["entry_count"], 0)
+            self.assertEqual(boot2["user"]["content"], "")
+        finally:
+            stop_panel(p1)
+
+        # 2. Pre-existing USER.md -> /api/bootstrap NEVER modifies or overwrites it
+        pre_dir = self.tmp_root / "sidecar_preexisting"
+        pre_dir.mkdir(parents=True, exist_ok=True)
+        existing_text = "User already configured custom profile"
+        (pre_dir / "USER.md").write_text(existing_text, encoding="utf-8", newline="\n")
+        port2 = _find_free_port()
+        tok2 = "seed-panel-token-2"
+        base2 = f"http://127.0.0.1:{port2}"
+        p2 = start_panel(pre_dir, port2, tok2)
+        try:
+            c_pre, boot_pre = http_json(base2, "GET", "/api/bootstrap", tok2)
+            self.assertEqual(c_pre, 200)
+            self.assertEqual(boot_pre["user"]["entry_count"], 1)
+            self.assertEqual(boot_pre["user"]["content"], existing_text)
+            self.assertNotIn("哈基米", boot_pre["user"]["content"])
+            self.assertTrue((pre_dir / ".hagemi_seeded").is_file())
+        finally:
+            stop_panel(p2)
 
 
 if __name__ == "__main__":

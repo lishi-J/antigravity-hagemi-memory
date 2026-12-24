@@ -900,6 +900,10 @@ class HagemiMCPServer:
         self.data_dir = Path(data_dir) if data_dir is not None else Path(cfg_mod.get_data_dir())
         self.db = MemoryDB(data_dir=self.data_dir)
         self.store = MemoryStore(data_dir=self.data_dir, db=self.db)
+        try:
+            self.store.ensure_default_seed()
+        except Exception as exc:
+            _log_err(f"Default seed check failed (non-fatal): {exc}")
 
     def close(self) -> None:
         if hasattr(self.db, "close"):

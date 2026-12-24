@@ -156,6 +156,7 @@ Antigravity automatically discovers `plugin.json`, `hooks.json`, `mcp_config.jso
 
 ### Quick Usage
 
+- **Default Hagemi Starter Memory**: Brand-new installs automatically seed `USER.md` once from [`templates/USER.default.md`](templates/USER.default.md) with a clean, generic Hagemi persona (zero personal data shipped, never overwrites an existing `USER.md`). Edit or remove it anytime in the sidebar or via MCP (`memory_replace` / `memory_remove`)—once removed or customized, it is never re-seeded; set `HAGEMI_MEMORY_NO_SEED=1` to disable automatic seeding.
 - **Automatic operation**: Chat normally—your frozen snapshot loads at `SessionStart`, transcripts index at `Stop`, background auto-review extracts durable signals silently, and skill reads are tracked automatically.
 - **Visual Aux Pane Sidebar**: Open [Hagemi Memory](sidecar://hagemi-memory/panel/) to edit curated entries, accept/dismiss auto-review candidates, run Hybrid recall, adjust capacity ceilings, or roll back revisions.
 - **Bundled Skills**:
@@ -189,7 +190,7 @@ Memory files (`USER.md`, `MEMORY.md`, `projects/<workspace_id>/MEMORY.md`) and `
 3. `PLUGIN_DATA` (provided automatically by the Antigravity host runtime)
 4. Default: `~/.gemini/memory/hagemi-memory` (Windows: `%USERPROFILE%\.gemini\memory\hagemi-memory`)
 
-Optional migration & provider env vars: `HERMES_HOME` (auto-detected by `memory_import`), `GEMINI_API_KEY`, `OPENAI_API_KEY`.
+Optional migration, seeding & provider env vars: `HAGEMI_MEMORY_NO_SEED=1` (disable one-shot default starter memory seeding), `HERMES_HOME` (auto-detected by `memory_import`), `GEMINI_API_KEY`, `OPENAI_API_KEY`.
 
 ### `<data_dir>/config.json` (Live-Reloaded, Zero Restart)
 
@@ -270,6 +271,8 @@ hagemi-memory/
 │       └── index.html              # Bilingual CN/EN 4-tab sidebar UI (zero node_modules, zero CDN)
 ├── rules/
 │   └── AGENTS.md                   # Global 5-layer memory, routing, auto-review & hybrid recall rules
+├── templates/
+│   └── USER.default.md             # Clean generic Hagemi starter memory seeded once on fresh installs (zero personal data)
 ├── skills/
 │   ├── memory-review/
 │   │   └── SKILL.md                # Candidate triage, auto-review & /automation consolidation runbook

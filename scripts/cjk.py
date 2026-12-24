@@ -53,7 +53,7 @@ def tokenize_for_fts(text: str) -> str:
     """Tokenize mixed CJK + English/code text for SQLite FTS5 unicode61.
 
     - Preserves English, numeric, and code identifiers (including snake_case and
-      CamelCase parts so both 'ChannelGateway' and 'Gateway' match).
+      CamelCase parts so both 'OrderGateway' and 'Gateway' match).
     - Segments contiguous CJK runs into overlapping bigrams + unigrams so both
       multi-character Chinese phrases and single characters match accurately.
     """

@@ -156,6 +156,7 @@ git clone https://github.com/lishi-J/antigravity-hagemi-memory.git "$env:USERPRO
 
 ### 快速体验
 
+- **默认哈基米初始记忆**：全新安装首次启动时会自动从 [`templates/USER.default.md`](templates/USER.default.md) 一次性初始化干净通用的「哈基米」默认伙伴人设至 `USER.md`（零个人隐私数据，绝不覆盖已有 `USER.md`）。随时可在侧边栏或通过 MCP（`memory_replace` / `memory_remove`）自由修改或删除，删除后不会重复写入；如需关闭自动初始化，可设置环境变量 `HAGEMI_MEMORY_NO_SEED=1`。
 - **无感自动运行**：正常对话即可 —— 启动自动注入冻结快照，每轮结束静默增量索引并按需触发后台识别，读取技能自动记次。
 - **可视化侧边栏**：打开 [Hagemi Memory](sidecar://hagemi-memory/panel/) 可就地编辑精选条目、一键采纳/忽略自动识别候选、执行 Hybrid 检索、调节容量上限或回滚修订。
 - **内置技能**：
@@ -189,7 +190,7 @@ git clone https://github.com/lishi-J/antigravity-hagemi-memory.git "$env:USERPRO
 3. `PLUGIN_DATA`（由 Antigravity 插件宿主运行时自动传入）
 4. 默认路径：`~/.gemini/memory/hagemi-memory`（Windows：`%USERPROFILE%\.gemini\memory\hagemi-memory`）
 
-可选迁移与模型环境变量：`HERMES_HOME`（`memory_import` 自动探测）、`GEMINI_API_KEY`、`OPENAI_API_KEY`。
+可选初始化、迁移与模型环境变量：`HAGEMI_MEMORY_NO_SEED=1`（禁用全新安装一次性默认初始记忆写入）、`HERMES_HOME`（`memory_import` 自动探测）、`GEMINI_API_KEY`、`OPENAI_API_KEY`。
 
 ### `<data_dir>/config.json`（免重启实时生效）
 
@@ -270,6 +271,8 @@ hagemi-memory/
 │       └── index.html              # 中英双语四标签侧边栏面板（零 node_modules、零 CDN）
 ├── rules/
 │   └── AGENTS.md                   # 全局五层记忆、分流规则、自动总结与混合召回规则
+├── templates/
+│   └── USER.default.md             # 全新安装一次性写入的通用哈基米默认初始记忆（零个人隐私数据）
 ├── skills/
 │   ├── memory-review/
 │   │   └── SKILL.md                # 候选审核、自动总结与 /automation 整理技能

@@ -136,6 +136,10 @@ def handle_session_start(payload: dict[str, Any]) -> dict[str, Any]:
     workspace_path = _extract_workspace(payload)
     store = MemoryStore()
     try:
+        try:
+            store.ensure_default_seed()
+        except Exception as exc:
+            _log_err(f"Default seed check failed (non-fatal): {exc}")
         snapshot = store.render_frozen_snapshot(workspace_path or None)
     finally:
         db = getattr(store, "db", None)
