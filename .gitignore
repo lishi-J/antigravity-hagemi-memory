@@ -1,0 +1,28 @@
+# Python caches & tests
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Local SQLite databases & temporary files
+*.db
+*.db-wal
+*.db-shm
+*.tmp
+*.lock
+
+# Personal memory & runtime config files (never commit!)
+USER.md
+MEMORY.md
+PROJECT.md
+config.json
+projects/
+.nudge_state.json
+.hagemi_nudge_state.json
+.auto_review.lock
+
+# Secrets & OS junk
+.env
+.env.*
+.DS_Store
+Thumbs.db

@@ -1,0 +1,18 @@
+{
+  "name": "hagemi-memory",
+  "displayName": "Hagemi Memory",
+  "version": "1.0.0",
+  "logo": "assets/logo.png",
+  "description": "Hagemi Memory (哈基米记忆) — 5-layer persistent memory for Google Antigravity featuring frozen session snapshots, automatic background memory recognition & summarization, CJK+English FTS5 & optional semantic vector Hybrid RRF recall, skill curator, and a lightweight bilingual Aux Pane sidebar UI.",
+  "author": {
+    "name": "lishi-J",
+    "url": "https://github.com/lishi-J"
+  },
+  "homepage": "https://github.com/lishi-J/antigravity-hagemi-memory",
+  "repository": "https://github.com/lishi-J/antigravity-hagemi-memory",
+  "suggestedPrompts": [
+    "Show my Hagemi Memory status, capacity fill bars, vector stats, auto-review status, and pending candidates",
+    "Search past sessions and the memory vault using hybrid recall for recent decisions in this workspace",
+    "Run automatic memory review on pending conversations, inspect review candidates, and audit installed skills"
+  ]
+}

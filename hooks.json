@@ -1,0 +1,37 @@
+{
+  "hagemi-memory": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python -X utf8 ./scripts/hook_handler.py SessionStart",
+        "timeout": 10
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python -X utf8 ./scripts/hook_handler.py PreInvocation",
+        "timeout": 5
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "read_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -X utf8 ./scripts/hook_handler.py PostToolUse",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python -X utf8 ./scripts/hook_handler.py Stop",
+        "timeout": 15
+      }
+    ]
+  }
+}
