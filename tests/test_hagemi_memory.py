@@ -2253,7 +2253,26 @@ class TestSidecarPanelNullGuardAndE2E(IsolatedHagemiTestCase):
             self.assertNotIn(forbidden, combined_js)
         self.assertIn("theme-change", combined_js)
         self.assertIn("workspace-change", combined_js)
-        for token in ("哈基米记忆", "Hagemi Memory", "核心记忆", "历史检索", "复盘技能", "语义向量", "自动识别与总结", "智能提取待采纳", "hagemi_lang", "hagemi_font_scale", "hermes_lang", "hermes_font_scale"):
+        for token in (
+            "哈基米记忆",
+            "Hagemi Memory",
+            "核心记忆",
+            "历史检索",
+            "复盘技能",
+            "语义向量",
+            "自动识别与总结",
+            "智能提取待采纳",
+            "将用户画像 (USER.md) 钉选到最高优先级规则",
+            "Pin USER.md to top-priority",
+            "置顶规则",
+            "Pinned",
+            "lim-pin",
+            "pin_user_to_rules",
+            "hagemi_lang",
+            "hagemi_font_scale",
+            "hermes_lang",
+            "hermes_font_scale",
+        ):
             self.assertIn(token, html, f"Missing UI token: {token}")
         font_m = re.search(r"--font-size\s*:\s*([0-9]+(?:\.[0-9]+)?)px", html)
         self.assertIsNotNone(font_m)
@@ -2401,6 +2420,19 @@ function findAll(node, pred, acc = []) {
       (curTabs[i].listeners.click || []).forEach(fn => fn());
       await new Promise(r => setTimeout(r, 15));
       if (root.childNodes.length !== 2) throw new Error(`Tab ${i} (${pass}) root children=${root.childNodes.length}`);
+      if (i === 0) {
+        // Open Capacity Limits drawer on Memory tab and verify #lim-pin checkbox + zero null text nodes
+        const limBtn = findAll(root, n => n.tagName === 'BUTTON' && walkTexts(n).some(t => t === '调整容量上限' || t === 'Adjust Capacity Limits'))[0];
+        if (limBtn) {
+          (limBtn.listeners.click || []).forEach(fn => fn());
+          await new Promise(r => setTimeout(r, 10));
+          const pinChk = findAll(root, n => n.id === 'lim-pin')[0];
+          if (!pinChk) throw new Error(`#lim-pin checkbox not found inside limits drawer (${pass})`);
+          // Close drawer again so second pass starts cleanly
+          const limBtn2 = findAll(root, n => n.tagName === 'BUTTON' && walkTexts(n).some(t => t === '调整容量上限' || t === 'Adjust Capacity Limits'))[0];
+          if (limBtn2) (limBtn2.listeners.click || []).forEach(fn => fn());
+        }
+      }
       if (i === 2) {
         // Open Auto-Review settings drawer and verify zero null text nodes inside drawer too
         const setBtn = findAll(root, n => n.tagName === 'BUTTON' && walkTexts(n).some(t => t === '设置' || t === 'Settings'))[0];
@@ -2729,7 +2761,17 @@ class TestManifestAssetsDocsAndRelease(unittest.TestCase):
         self.assertIn("lishi-J", lic)
 
         gi = (PLUGIN_ROOT / ".gitignore").read_text(encoding="utf-8")
-        for pat in ("__pycache__/", "*.db", "USER.md", "MEMORY.md", "PROJECT.md", "config.json", ".env"):
+        for pat in (
+            "__pycache__/",
+            "*.db",
+            "USER.md",
+            "MEMORY.md",
+            "PROJECT.md",
+            "rules/*.local.md",
+            "rules/USER_PROFILE.local.md",
+            "config.json",
+            ".env",
+        ):
             self.assertIn(pat, gi)
 
     def test_bilingual_readmes_badges_and_v1_features(self) -> None:
@@ -3085,6 +3127,326 @@ class TestDefaultHagemiSeed(IsolatedHagemiTestCase):
             self.assertTrue((pre_dir / ".hagemi_seeded").is_file())
         finally:
             stop_panel(p2)
+
+
+class TestPinUserToRules(IsolatedHagemiTestCase):
+    """Tests for pinning USER.md into AGY <user_rules> (rules/USER_PROFILE.local.md)
+    with temp-dir isolation, automatic sync, SessionStart deduplication, MCP/Sidecar
+    toggling, and strict .gitignore protection.
+    """
+
+    def test_default_user_rule_path_isolation_and_env_override(self) -> None:
+        config_mod, _, _, _, _, _, _ = _import_core_modules()
+
+        # 1. Temp dir without env override -> None (isolated tests never touch live rules)
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("HAGEMI_MEMORY_USER_RULE_PATH", None)
+            self.assertIsNone(config_mod.default_user_rule_path(self.data_dir))
+
+        # 2. Explicit opt-out env values -> None
+        for off_val in ("off", "none", "OFF", "None", "false", "0"):
+            with mock.patch.dict(os.environ, {"HAGEMI_MEMORY_USER_RULE_PATH": off_val}):
+                self.assertIsNone(config_mod.default_user_rule_path(Path.home() / ".gemini" / "memory" / "hagemi-memory"))
+
+        # 3. Explicit temp path override -> returns exact Path
+        custom = self.tmp_root / "custom_rules" / "USER_PROFILE.local.md"
+        with mock.patch.dict(os.environ, {"HAGEMI_MEMORY_USER_RULE_PATH": str(custom)}):
+            self.assertEqual(config_mod.default_user_rule_path(self.data_dir), custom)
+
+        # 4. Non-temp real user data dir -> PLUGIN_ROOT / rules / USER_PROFILE.local.md
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("HAGEMI_MEMORY_USER_RULE_PATH", None)
+            real_like = Path.home() / ".gemini" / "memory" / "hagemi-memory"
+            self.assertEqual(
+                config_mod.default_user_rule_path(real_like),
+                PLUGIN_ROOT / "rules" / "USER_PROFILE.local.md",
+            )
+
+    def test_sync_user_rule_lifecycle_mutations_dedup_fallback_and_fail_open(self) -> None:
+        config_mod, _, _, _, db_mod, store_mod, _ = _import_core_modules()
+        rule_file = self.tmp_root / "rules" / "USER_PROFILE.local.md"
+
+        with mock.patch.dict(os.environ, {"HAGEMI_MEMORY_USER_RULE_PATH": str(rule_file)}):
+            db = db_mod.MemoryDB(self.data_dir)
+            self._dbs_to_close.append(db)
+            store = store_mod.MemoryStore(self.data_dir, db=db)
+
+            # Empty USER.md -> not pinned
+            res_empty = store.sync_user_rule()
+            self.assertFalse(res_empty["synced"])
+            self.assertFalse(res_empty["pinned"])
+            self.assertFalse(rule_file.exists())
+
+            # add("user") creates valid UTF-8 LF always_on rule file
+            r_add = store.add("user", "Prefers concise Chinese replies with conclusion first.")
+            self.assertTrue(r_add["ok"])
+            self.assertTrue(rule_file.is_file())
+            raw_bytes = rule_file.read_bytes()
+            self.assertFalse(raw_bytes.startswith(b"\xef\xbb\xbf"), "Must not write UTF-8 BOM")
+            self.assertNotIn(b"\r", raw_bytes, "Must use LF line endings")
+            txt = raw_bytes.decode("utf-8")
+            self.assertTrue(txt.startswith("---\ntrigger: always_on\n---\n"))
+            self.assertIn("# Hagemi Memory — Pinned User Profile & Persona", txt)
+            self.assertIn("- Prefers concise Chinese replies with conclusion first.", txt)
+
+            # Also add global MEMORY entry and verify SessionStart deduplicates ONLY USER.md
+            self.assertTrue(store.add("memory", "Local shell is Windows PowerShell 5.1.")["ok"])
+            snap_pinned = store.render_frozen_snapshot()
+            self.assertIn("USER.md is pinned in <user_rules> at top system priority", snap_pinned)
+            self.assertIn("1 entries.", snap_pinned)
+            self.assertNotIn("Prefers concise Chinese replies with conclusion first.", snap_pinned)
+            self.assertIn("Local shell is Windows PowerShell 5.1.", snap_pinned)
+
+            # replace("user") updates rule file immediately
+            r_rep = store.replace("user", "concise Chinese", "Prefers direct bilingual technical replies.")
+            self.assertTrue(r_rep["ok"])
+            txt_rep = rule_file.read_text(encoding="utf-8")
+            self.assertIn("- Prefers direct bilingual technical replies.", txt_rep)
+            self.assertNotIn("concise Chinese", txt_rep)
+
+            # rollback restores previous USER.md AND rule file
+            r_rb = store.rollback(r_rep["revision_id"])
+            self.assertTrue(r_rb["ok"])
+            txt_rb = rule_file.read_text(encoding="utf-8")
+            self.assertIn("- Prefers concise Chinese replies with conclusion first.", txt_rb)
+            self.assertNotIn("direct bilingual", txt_rb)
+
+            # Missing rule file -> SessionStart gracefully falls back to verbatim USER.md
+            rule_file.unlink()
+            snap_missing = store.render_frozen_snapshot()
+            self.assertNotIn("USER.md is pinned in <user_rules>", snap_missing)
+            self.assertIn("Prefers concise Chinese replies with conclusion first.", snap_missing)
+
+            # Resync restores file, then pin_user_to_rules=False unlinks it and falls back
+            self.assertTrue(store.sync_user_rule()["pinned"])
+            self.assertTrue(rule_file.is_file())
+            config_mod.save_config({"pin_user_to_rules": False}, data_dir=self.data_dir)
+            res_off = store.sync_user_rule()
+            self.assertFalse(res_off["pinned"])
+            self.assertTrue(res_off["removed"])
+            self.assertFalse(rule_file.exists())
+            snap_off = store.render_frozen_snapshot()
+            self.assertNotIn("USER.md is pinned in <user_rules>", snap_off)
+            self.assertIn("Prefers concise Chinese replies with conclusion first.", snap_off)
+
+            # Re-enable pinning, then remove last user entry -> rule file automatically unlinked
+            config_mod.save_config({"pin_user_to_rules": True}, data_dir=self.data_dir)
+            self.assertTrue(store.sync_user_rule()["pinned"])
+            self.assertTrue(rule_file.is_file())
+            self.assertTrue(store.remove("user", "concise Chinese")["ok"])
+            self.assertFalse(rule_file.exists())
+
+            # import_hermes populates USER.md and syncs rule file
+            hermes_dir = self.tmp_root / "hermes_src"
+            hermes_dir.mkdir(parents=True, exist_ok=True)
+            (hermes_dir / "USER.md").write_text("- Imported persona directive\n", encoding="utf-8")
+            imp = store.import_hermes(source_dir=str(hermes_dir))
+            self.assertTrue(imp["ok"])
+            self.assertEqual(imp["imported"]["user"], 1)
+            self.assertTrue(rule_file.is_file())
+            self.assertIn("Imported persona directive", rule_file.read_text(encoding="utf-8"))
+
+        # Fail-open when rule path cannot be written (target path is an existing directory)
+        bad_rule_path = self.tmp_root / "not_a_file_dir"
+        bad_rule_path.mkdir(parents=True, exist_ok=True)
+        with mock.patch.dict(os.environ, {"HAGEMI_MEMORY_USER_RULE_PATH": str(bad_rule_path)}):
+            res_err = store.sync_user_rule()
+            self.assertFalse(res_err["synced"])
+            self.assertFalse(res_err["pinned"])
+            self.assertTrue(str(res_err.get("reason", "")).startswith("write_error:"))
+
+    def test_mcp_memory_config_pin_toggle_and_memory_status(self) -> None:
+        rule_file = self.tmp_root / "mcp_rules" / "USER_PROFILE.local.md"
+        env = self._subproc_env(
+            {
+                "HAGEMI_MEMORY_DATA_DIR": str(self.data_dir),
+                "HAGEMI_MEMORY_USER_RULE_PATH": str(rule_file),
+                "HAGEMI_MEMORY_NO_SEED": "1",
+            }
+        )
+        proc = subprocess.Popen(
+            [sys.executable, "-X", "utf8", str(SCRIPTS_DIR / "mcp_server.py")],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            cwd=str(PLUGIN_ROOT),
+            env=env,
+        )
+        try:
+            assert proc.stdin is not None and proc.stdout is not None
+
+            def rpc(req_id: int, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
+                msg = {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "method": "tools/call",
+                    "params": {"name": tool, "arguments": arguments},
+                }
+                proc.stdin.write((json.dumps(msg, ensure_ascii=False) + "\n").encode("utf-8"))
+                proc.stdin.flush()
+                line = proc.stdout.readline()
+                self.assertTrue(line, "Unexpected EOF from MCP server")
+                return json.loads(line.decode("utf-8"))["result"]
+
+            # 1. Add user entry -> creates rule file
+            r_add = rpc(1, "memory_add", {"target": "user", "content": "MCP pinned user rule entry"})
+            self.assertFalse(r_add["isError"])
+            self.assertTrue(rule_file.is_file())
+
+            # 2. memory_config get & memory_status show pinned
+            r_get = rpc(2, "memory_config", {"action": "get"})
+            d_get = json.loads(r_get["content"][0]["text"])
+            self.assertTrue(d_get["limits"]["pin_user_to_rules"])
+            self.assertTrue(d_get["user_rule"]["active"])
+
+            r_st1 = rpc(3, "memory_status", {})
+            st1_md = r_st1["content"][0]["text"]
+            self.assertIn("USER.md `<user_rules>` Pinning", st1_md)
+            self.assertIn("`pinned`", st1_md)
+
+            # 3. memory_config set pin_user_to_rules=False -> deletes rule file & updates status
+            r_off = rpc(4, "memory_config", {"action": "set", "pin_user_to_rules": False})
+            self.assertFalse(r_off["isError"])
+            d_off = json.loads(r_off["content"][0]["text"])
+            self.assertFalse(d_off["limits"]["pin_user_to_rules"])
+            self.assertFalse(d_off["user_rule"]["active"])
+            self.assertFalse(rule_file.exists())
+
+            r_st2 = rpc(5, "memory_status", {})
+            self.assertIn("`off`", r_st2["content"][0]["text"])
+
+            # 4. memory_config set pin_user_to_rules=True -> recreates rule file
+            r_on = rpc(6, "memory_config", {"action": "set", "pin_user_to_rules": True})
+            self.assertFalse(r_on["isError"])
+            d_on = json.loads(r_on["content"][0]["text"])
+            self.assertTrue(d_on["limits"]["pin_user_to_rules"])
+            self.assertTrue(d_on["user_rule"]["active"])
+            self.assertTrue(rule_file.is_file())
+            self.assertIn("MCP pinned user rule entry", rule_file.read_text(encoding="utf-8"))
+
+            # 5. Non-boolean rejected cleanly
+            r_bad = rpc(7, "memory_config", {"action": "set", "pin_user_to_rules": "yes"})
+            self.assertTrue(r_bad["isError"])
+
+            proc.stdin.close()
+            self.assertEqual(proc.wait(timeout=10), 0)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            for pipe in (proc.stdin, proc.stdout, proc.stderr):
+                if pipe and not pipe.closed:
+                    pipe.close()
+
+    def test_sidecar_limits_api_toggles_pin_user_to_rules(self) -> None:
+        rule_file = self.tmp_root / "sidecar_rules" / "USER_PROFILE.local.md"
+        port = _find_free_port()
+        token = "pin-sidecar-token-2026"
+        base_url = f"http://127.0.0.1:{port}"
+        env = self._subproc_env(
+            {
+                "HAGEMI_MEMORY_DATA_DIR": str(self.data_dir),
+                "HAGEMI_MEMORY_USER_RULE_PATH": str(rule_file),
+                "HAGEMI_MEMORY_NO_SEED": "1",
+                "ANTIGRAVITY_SIDECAR_WEB_PORT": str(port),
+                "ANTIGRAVITY_SIDECAR_UI_TOKEN": token,
+            }
+        )
+        proc = subprocess.Popen(
+            [sys.executable, "-X", "utf8", str(PANEL_DIR / "server.py")],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            cwd=str(PANEL_DIR),
+            env=env,
+        )
+
+        def call_api(method: str, path: str, body: dict[str, Any] | None = None) -> tuple[int, dict[str, Any]]:
+            headers = {"x-sidecar-token": token}
+            raw_body: bytes | None = None
+            if body is not None:
+                raw_body = json.dumps(body, ensure_ascii=False).encode("utf-8")
+                headers["Content-Type"] = "application/json; charset=utf-8"
+            req = urllib.request.Request(base_url + path, data=raw_body, headers=headers, method=method)
+            try:
+                with urllib.request.urlopen(req, timeout=8) as resp:
+                    return resp.status, json.loads(resp.read().decode("utf-8"))
+            except urllib.error.HTTPError as err:
+                try:
+                    return err.code, json.loads(err.read().decode("utf-8"))
+                finally:
+                    err.close()
+
+        try:
+            deadline = time.monotonic() + 8.0
+            ready = False
+            while time.monotonic() < deadline:
+                if proc.poll() is not None:
+                    self.fail(f"Sidecar exited early: {proc.stderr.read().decode('utf-8', 'replace') if proc.stderr else ''}")
+                try:
+                    with urllib.request.urlopen(base_url + "/health", timeout=2) as r:
+                        if r.status == 200:
+                            ready = True
+                            break
+                except Exception:
+                    time.sleep(0.1)
+            self.assertTrue(ready)
+
+            # Bootstrap reports pin_user_to_rules=True by default
+            c0, b0 = call_api("GET", "/api/bootstrap")
+            self.assertEqual(c0, 200)
+            self.assertTrue(b0["limits"]["pin_user_to_rules"])
+            self.assertIn("user_rule", b0)
+
+            # Add user entry via sidecar -> creates temp rule file
+            c_add, r_add = call_api("POST", "/api/memory/add", {"target": "user", "content": "Sidecar pinned persona rule"})
+            self.assertEqual(c_add, 200)
+            self.assertTrue(r_add["ok"])
+            self.assertTrue(rule_file.is_file())
+
+            # Toggle OFF via POST /api/limits -> unlinks rule file immediately
+            c_off, r_off = call_api("POST", "/api/limits", {"pin_user_to_rules": False})
+            self.assertEqual(c_off, 200)
+            self.assertFalse(r_off["limits"]["pin_user_to_rules"])
+            self.assertFalse(r_off["user_rule"]["active"])
+            self.assertFalse(rule_file.exists())
+
+            # Toggle ON via POST /api/limits -> recreates rule file immediately
+            c_on, r_on = call_api("POST", "/api/limits", {"pin_user_to_rules": True})
+            self.assertEqual(c_on, 200)
+            self.assertTrue(r_on["limits"]["pin_user_to_rules"])
+            self.assertTrue(r_on["user_rule"]["active"])
+            self.assertTrue(rule_file.is_file())
+            self.assertIn("Sidecar pinned persona rule", rule_file.read_text(encoding="utf-8"))
+
+            # Invalid non-boolean rejected with HTTP 400
+            c_bad, _ = call_api("POST", "/api/limits", {"pin_user_to_rules": "true"})
+            self.assertEqual(c_bad, 400)
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=5)
+            for pipe in (proc.stdout, proc.stderr):
+                if pipe and not pipe.closed:
+                    pipe.close()
+
+    def test_git_check_ignore_user_profile_local_md(self) -> None:
+        for rel in ("rules/USER_PROFILE.local.md", "rules/custom.local.md"):
+            res = subprocess.run(
+                ["git", "-C", str(PLUGIN_ROOT), "check-ignore", rel],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=10,
+            )
+            self.assertEqual(
+                res.returncode,
+                0,
+                f"Expected git check-ignore {rel} to return 0 (ignored), got {res.returncode}: {res.stderr}",
+            )
 
 
 if __name__ == "__main__":

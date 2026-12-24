@@ -10,17 +10,38 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from .config import MemoryConfig, get_data_dir, load_config, workspace_id
+    from .config import (
+        MemoryConfig,
+        default_user_rule_path,
+        get_data_dir,
+        load_config,
+        workspace_id,
+    )
     from .db import MemoryDB
     from .security import scan_content
 except ImportError:  # pragma: no cover - direct script execution fallback
-    from config import MemoryConfig, get_data_dir, load_config, workspace_id
+    from config import (
+        MemoryConfig,
+        default_user_rule_path,
+        get_data_dir,
+        load_config,
+        workspace_id,
+    )
     from db import MemoryDB
     from security import scan_content
 
 VALID_TARGETS = ("user", "memory", "project")
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_SEED_MARKER = ".hagemi_seeded"
+USER_RULE_HEADER = (
+    "---\n"
+    "trigger: always_on\n"
+    "---\n"
+    "# Hagemi Memory — Pinned User Profile & Persona\n\n"
+    "The following user preferences, persona directives, and boundaries are synchronized from "
+    "`USER.md` (editable anytime via the `hagemi-memory` MCP tools or sidebar UI) and remain "
+    "active at top rule priority throughout long conversations:\n\n"
+)
 DEFAULT_USER_SEED_TEXT = (
     "默认伙伴人设：Gemini 猫猫「哈基米」——住在 Antigravity 里的赛博小猫娘编程搭子。"
     "默认使用简体中文，聪明灵动、轻快俏皮又靠谱；轻松聊天时可称呼用户为「大号猫猫」并适度点缀 "
@@ -65,6 +86,24 @@ def _atomic_write_text(path: Path, content: str) -> None:
 def _norm_key(entry: str) -> str:
     """Normalize whitespace for duplicate detection."""
     return re.sub(r"\s+", " ", entry.strip())
+
+
+def _format_rule_entry(entry: str) -> str:
+    """Format a USER.md entry as a clean Markdown bullet item."""
+    lines = entry.strip().splitlines()
+    if not lines:
+        return ""
+    first = lines[0].strip()
+    if len(lines) == 1:
+        return f"- {first}"
+    rest = [f"  {ln}" if ln.strip() else "" for ln in lines[1:]]
+    return "\n".join([f"- {first}"] + rest)
+
+
+def _render_user_rule_markdown(entries: list[str]) -> str:
+    """Render USER.md entries into an AGY always_on <user_rules> Markdown file."""
+    bullets = [b for b in (_format_rule_entry(e) for e in entries) if b]
+    return USER_RULE_HEADER + "\n".join(bullets) + "\n"
 
 
 def _load_default_user_seed() -> str:
@@ -272,6 +311,122 @@ class MemoryStore:
         }
 
     # ------------------------------------------------------------------
+    # <user_rules> Pinning Synchronization (USER_PROFILE.local.md)
+    # ------------------------------------------------------------------
+    def _user_rule_path(self) -> Path | None:
+        return default_user_rule_path(self.data_dir)
+
+    def user_rule_status(self) -> dict[str, Any]:
+        """Read-only status check describing whether USER.md is pinned & synced in <user_rules>."""
+        cfg = self._current_config()
+        rule_path = self._user_rule_path()
+        user_raw = self._read_raw(self.data_dir / "USER.md")
+        entries = self._split_entries(user_raw)
+        expected = _render_user_rule_markdown(entries) if entries else ""
+        exists = False
+        in_sync = False
+        if rule_path is not None:
+            try:
+                if rule_path.is_file():
+                    exists = True
+                    if cfg.pin_user_to_rules and entries:
+                        current = (
+                            rule_path.read_text(encoding="utf-8")
+                            .replace("\r\n", "\n")
+                            .replace("\r", "\n")
+                        )
+                        in_sync = current == expected
+            except OSError:
+                exists = False
+                in_sync = False
+        active = bool(cfg.pin_user_to_rules and entries and exists and in_sync)
+        return {
+            "pin_enabled": bool(cfg.pin_user_to_rules),
+            "active": active,
+            "exists": exists,
+            "in_sync": in_sync,
+            "path": str(rule_path) if rule_path is not None else "",
+            "entry_count": len(entries),
+        }
+
+    def sync_user_rule(self) -> dict[str, Any]:
+        """Synchronize USER.md into the gitignored local AGY always_on rule file (fail-open)."""
+        cfg = self._current_config()
+        rule_path = self._user_rule_path()
+        if rule_path is None:
+            return {
+                "synced": False,
+                "pinned": False,
+                "pin_enabled": bool(cfg.pin_user_to_rules),
+                "path": "",
+                "reason": "isolated_or_unset",
+            }
+
+        user_raw = self._read_raw(self.data_dir / "USER.md")
+        entries = self._split_entries(user_raw)
+
+        if not cfg.pin_user_to_rules or not entries:
+            removed = False
+            try:
+                if rule_path.exists():
+                    rule_path.unlink()
+                    removed = True
+            except OSError as exc:
+                return {
+                    "synced": False,
+                    "pinned": False,
+                    "pin_enabled": bool(cfg.pin_user_to_rules),
+                    "path": str(rule_path),
+                    "removed": False,
+                    "reason": f"unlink_error:{exc.__class__.__name__}",
+                }
+            return {
+                "synced": False,
+                "pinned": False,
+                "pin_enabled": bool(cfg.pin_user_to_rules),
+                "path": str(rule_path),
+                "removed": removed,
+                "reason": "disabled" if not cfg.pin_user_to_rules else "empty_user",
+            }
+
+        rendered = _render_user_rule_markdown(entries)
+        try:
+            if rule_path.is_file():
+                existing = (
+                    rule_path.read_text(encoding="utf-8")
+                    .replace("\r\n", "\n")
+                    .replace("\r", "\n")
+                )
+                if existing == rendered:
+                    return {
+                        "synced": True,
+                        "pinned": True,
+                        "pin_enabled": True,
+                        "unchanged": True,
+                        "path": str(rule_path),
+                        "entry_count": len(entries),
+                        "char_count": len(rendered),
+                    }
+            _atomic_write_text(rule_path, rendered)
+            return {
+                "synced": True,
+                "pinned": True,
+                "pin_enabled": True,
+                "unchanged": False,
+                "path": str(rule_path),
+                "entry_count": len(entries),
+                "char_count": len(rendered),
+            }
+        except OSError as exc:
+            return {
+                "synced": False,
+                "pinned": False,
+                "pin_enabled": True,
+                "path": str(rule_path),
+                "reason": f"write_error:{exc.__class__.__name__}",
+            }
+
+    # ------------------------------------------------------------------
     # One-shot default starter memory seed for brand-new installs
     # ------------------------------------------------------------------
     def ensure_default_seed(self) -> bool:
@@ -297,6 +452,7 @@ class MemoryStore:
             existing = self._read_raw(user_path)
             if existing.strip():
                 _atomic_write_text(marker, "existing\n")
+                self.sync_user_rule()
                 return False
 
         seed_text = _load_default_user_seed()
@@ -307,6 +463,7 @@ class MemoryStore:
         if res.get("error") == "DUPLICATE":
             if not marker.exists():
                 _atomic_write_text(marker, "seeded\n")
+            self.sync_user_rule()
             return False
         return False
 
@@ -432,6 +589,8 @@ class MemoryStore:
             conversation_id=conversation_id,
             reason=reason or "add",
         )
+        if t_key == "user":
+            self.sync_user_rule()
         payload = self._usage_payload(t_key, path, ws_id, new_content, new_entries, limit)
         payload["added"] = True
         payload["revision_id"] = rev_id
@@ -551,6 +710,8 @@ class MemoryStore:
             conversation_id=conversation_id,
             reason=reason or "replace",
         )
+        if t_key == "user":
+            self.sync_user_rule()
         payload = self._usage_payload(t_key, path, ws_id, new_content, new_entries, limit)
         payload["replaced_entry"] = previous_entry
         payload["revision_id"] = rev_id
@@ -619,6 +780,8 @@ class MemoryStore:
             conversation_id=conversation_id,
             reason=reason or "remove",
         )
+        if t_key == "user":
+            self.sync_user_rule()
         payload = self._usage_payload(t_key, path, ws_id, new_content, new_entries, limit)
         payload["removed_entry"] = removed_entry
         payload["revision_id"] = rev_id
@@ -661,6 +824,8 @@ class MemoryStore:
             conversation_id=conversation_id,
             reason=f"rollback:{revision_id}",
         )
+        if t_key == "user":
+            self.sync_user_rule()
 
         payload = self._usage_payload(
             t_key, path, ws_id, restored_content, restored_entries, limit
@@ -704,7 +869,20 @@ class MemoryStore:
                 lines.append("(empty)")
             lines.append("")
 
-        _render_section("USER PROFILE (USER.md)", user_data)
+        user_rule = self.user_rule_status()
+        if user_rule["active"]:
+            used = user_data["char_count"]
+            cap = user_data["char_limit"]
+            pct = user_data["usage_pct"]
+            cnt = user_data["entry_count"]
+            lines.append(f"## USER PROFILE (USER.md) [{used:,}/{cap:,} chars | {pct:.1f}%]")
+            lines.append(
+                f"USER.md is pinned in <user_rules> at top system priority — "
+                f"{used:,}/{cap:,} chars ({pct:.1f}%), {cnt} entries."
+            )
+            lines.append("")
+        else:
+            _render_section("USER PROFILE (USER.md)", user_data)
         _render_section("GLOBAL MEMORY (MEMORY.md)", mem_data)
         if proj_data is not None and proj_data.get("ok"):
             _render_section(f"PROJECT MEMORY ({proj_data['workspace_id']})", proj_data)
@@ -873,6 +1051,9 @@ class MemoryStore:
                             "error": res.get("error"),
                         }
                     )
+
+        if imported_counts["user"] > 0:
+            self.sync_user_rule()
 
         return {
             "ok": True,

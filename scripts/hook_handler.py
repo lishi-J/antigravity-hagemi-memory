@@ -141,6 +141,10 @@ def handle_session_start(payload: dict[str, Any]) -> dict[str, Any]:
         except Exception as exc:
             _log_err(f"Default seed check failed (non-fatal): {exc}")
         snapshot = store.render_frozen_snapshot(workspace_path or None)
+        try:
+            store.sync_user_rule()
+        except Exception as exc:
+            _log_err(f"User rule sync failed (non-fatal): {exc}")
     finally:
         db = getattr(store, "db", None)
         if db is not None and hasattr(db, "close"):

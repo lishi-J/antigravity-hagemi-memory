@@ -33,6 +33,7 @@ Instead of bloating every prompt with unbounded Markdown or losing hard-won cont
 ## Features
 
 - **5-Layer Persistent Architecture**: Cleanly separates personal preferences (`USER.md`), cross-project engineering facts (`MEMORY.md`), per-repo conventions (`PROJECT.md`), detailed runbooks (Overflow Vault), and indexed past transcripts (SQLite FTS5 + vectors).
+- **Compaction-Proof `<user_rules>` Pinning (`pin_user_to_rules`)**: Automatically mirrors `USER.md` into a local, auto-gitignored `always_on` rule file (`rules/USER_PROFILE.local.md`, ignored via `rules/*.local.md`) so your persona and preferences stay at top system priority across long conversations without compaction drift—while remaining live-editable via MCP or the sidebar and automatically deduplicated from the `SessionStart` snapshot to prevent duplicate token waste (toggleable anytime via `pin_user_to_rules`).
 - **Automatic Background Review & Summarization**: Detached `Stop`-hook worker (non-blocking `<15ms` return, guarded by cooldown & lockfile) extracts durable preferences and project facts automatically via zero-key bilingual `heuristic` rules, `llm_api` (`gemini` / `openai` / `ollama`), or `agy_cli`—either queuing safe 1-click candidates or writing silently when `auto_apply` is enabled.
 - **Lightweight Bilingual Aux Pane UI**: Native Antigravity sidecar (`sidecars/panel/`, zero `node_modules`, zero CDN assets) defaulting to Simplified Chinese with instant `中 / EN` toggle, `A-` / `A+` font-size scaling (`13px`–`17px`), live capacity-limit presets, inline `§`-entry editing, Auto-Review controls & 1-click candidate Accept/Dismiss, Hybrid search, skill health, and one-click revision rollback.
 - **Live-Adjustable Capacity Limits**: Update `user_char_limit`, `memory_char_limit`, `project_char_limit`, and `nudge_interval_turns` anytime via the sidebar UI or `memory_config`—running MCP servers and hooks dynamically reload `config.json` without restarting Antigravity.
@@ -106,7 +107,7 @@ Semantic search is **opt-in** (`mode: "off"` by default) so Hagemi Memory stays 
 | **1 · Curated** | `memory_add` | `target`, `content`, `workspace_path?`, `reason?`, `conversation_id?` | Add a scanned entry with duplicate & cap checks |
 | **1 · Curated** | `memory_replace` | `target`, `old_text`, `new_text`, `workspace_path?`, `reason?` | Replace a unique substring atomically |
 | **1 · Curated** | `memory_remove` | `target`, `old_text`, `workspace_path?`, `reason?` | Remove a unique matching entry atomically |
-| **1 · Config** | `memory_config` | `action?` (`get\|set`), `user_char_limit?`, `memory_char_limit?`, `project_char_limit?`, `nudge_interval_turns?`, `skill_stale_days?`, `skill_archive_days?` | View or dynamically adjust capacity ceilings & thresholds (live reload, no restart) |
+| **1 · Config** | `memory_config` | `action?` (`get\|set`), `user_char_limit?`, `memory_char_limit?`, `project_char_limit?`, `nudge_interval_turns?`, `skill_stale_days?`, `skill_archive_days?`, `pin_user_to_rules?` | View or dynamically adjust capacity ceilings, thresholds & `<user_rules>` pinning (live reload, no restart) |
 | **2 · Vault** | `vault_save` | `title`, `content`, `tags?`, `workspace_path?`, `confidence?` | Save detailed technical notes (with security scan & optional auto-embed) |
 | **2 · Vault** | `vault_search` | `query`, `tags?`, `workspace_path?`, `limit?`, `search_mode?` (`hybrid\|fts\|semantic`) | CJK + English FTS5 / Hybrid RRF / Semantic search across Vault notes |
 | **2 · Vault** | `vault_delete` | `note_id` | Delete an obsolete Vault note and its embeddings by ID |
@@ -205,6 +206,7 @@ Update via the sidebar UI, `memory_config`, `auto_review_config`, `semantic_conf
   "skill_stale_days": 14,
   "skill_archive_days": 30,
   "entry_delimiter": "\n§\n",
+  "pin_user_to_rules": true,
   "semantic": {
     "mode": "off",
     "model": "",

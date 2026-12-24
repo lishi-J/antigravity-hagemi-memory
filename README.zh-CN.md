@@ -33,6 +33,7 @@
 ## 核心功能
 
 - **五层结构化持久记忆**：严格区隔个人画像与红线（`USER.md`）、跨项目通用经验（`MEMORY.md`）、单仓库架构约定（`PROJECT.md`）、详尽技术文档（溢出保险库 Vault）与全量历史对话索引（SQLite FTS5 + 向量）。
+- **超长对话不丢人设（`<user_rules>` 最高优先级置顶，`pin_user_to_rules`）**：默认自动将 `USER.md` 同步为本地自动 gitignore 的 `always_on` 规则文件（`rules/USER_PROFILE.local.md`，受 `.gitignore` 中 `rules/*.local.md` 严格保护，绝不提交泄露），让用户画像与人设指令在超长对话上下文压缩后依然保持最高系统规则优先级；同时 `SessionStart` 快照会自动去重避免重复消耗 Token，并可随时通过侧边栏或 `memory_config` 一键开关。
 - **后台自动识别与总结**：`Stop` 钩子完成增量索引后以独立子进程后台触发（`<15ms` 非阻塞返回，内置冷却时间与锁文件防重入），支持零 API Key 的中英双语规则提取（`heuristic`）、副模型结构化总结（`llm_api`：`gemini` / `openai` / `ollama`）与 `agy_cli`，既可先进入安全待采纳队列一键审核，也可开启 `auto_apply` 静默落库。
 - **轻量中英双语 Aux Pane 侧边栏 UI**：原生 Antigravity 侧边栏（`sidecars/panel/`，零 `node_modules`、零外部 CDN），默认简体中文并支持顶栏一键切换 `中 / EN`、`A-` / `A+` 四档字号调节（`13px`–`17px`）、实时容量预设、条目就地增删改、自动总结配置与候选一键采纳/忽略、Hybrid 检索、技能体检及版本一键回滚。
 - **实时动态调整记忆容量上限**：随时通过侧边栏 UI 或 `memory_config` 修改 `user_char_limit`、`memory_char_limit`、`project_char_limit` 与 `nudge_interval_turns`，运行中的 MCP 服务与钩子实时重载 `config.json`，无需重启 Antigravity 立即生效。
@@ -106,7 +107,7 @@
 | **1 · 精选** | `memory_add` | `target`, `content`, `workspace_path?`, `reason?`, `conversation_id?` | 安全扫描、去重并按上限追加记忆条目 |
 | **1 · 精选** | `memory_replace` | `target`, `old_text`, `new_text`, `workspace_path?`, `reason?` | 基于唯一子串原子替换条目 |
 | **1 · 精选** | `memory_remove` | `target`, `old_text`, `workspace_path?`, `reason?` | 基于唯一子串原子删除条目 |
-| **1 · 配置** | `memory_config` | `action?` (`get\|set`), `user_char_limit?`, `memory_char_limit?`, `project_char_limit?`, `nudge_interval_turns?`, `skill_stale_days?`, `skill_archive_days?` | 查看或实时调整各层字符上限与轻推/技能阈值（免重启生效） |
+| **1 · 配置** | `memory_config` | `action?` (`get\|set`), `user_char_limit?`, `memory_char_limit?`, `project_char_limit?`, `nudge_interval_turns?`, `skill_stale_days?`, `skill_archive_days?`, `pin_user_to_rules?` | 查看或实时调整各层字符上限、轻推/技能阈值与 `<user_rules>` 置顶开关（免重启生效） |
 | **2 · 保险库** | `vault_save` | `title`, `content`, `tags?`, `workspace_path?`, `confidence?` | 保存详细架构/排障笔记（含安全扫描与可选自动向量化） |
 | **2 · 保险库** | `vault_search` | `query`, `tags?`, `workspace_path?`, `limit?`, `search_mode?` (`hybrid\|fts\|semantic`) | 中英 FTS5 / Hybrid RRF / 语义检索 Vault 长期笔记 |
 | **2 · 保险库** | `vault_delete` | `note_id` | 按 ID 删除过期 Vault 笔记并同步清理其向量 |
@@ -205,6 +206,7 @@ git clone https://github.com/lishi-J/antigravity-hagemi-memory.git "$env:USERPRO
   "skill_stale_days": 14,
   "skill_archive_days": 30,
   "entry_delimiter": "\n§\n",
+  "pin_user_to_rules": true,
   "semantic": {
     "mode": "off",
     "model": "",

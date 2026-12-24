@@ -88,8 +88,16 @@ def _int(val: Any, name: str, default: int | None = None) -> int:
         raise _Err(400, "invalid_args", f"Invalid '{name}'.") from e
 
 
-def _limits_dict(cfg: Any) -> dict[str, int]:
-    return {k: getattr(cfg, k) for k in _LIMIT_RANGES}
+def _limits_dict(cfg: Any) -> dict[str, Any]:
+    res: dict[str, Any] = {k: getattr(cfg, k) for k in _LIMIT_RANGES}
+    res["pin_user_to_rules"] = bool(getattr(cfg, "pin_user_to_rules", True))
+    return res
+
+
+def _parse_bool(val: Any, key: str) -> bool:
+    if isinstance(val, bool):
+        return val
+    raise _Err(400, "invalid_limits", f"'{key}' must be a boolean.")
 
 
 def _parse_limit(val: Any, key: str, lo: int, hi: int) -> int:
@@ -290,32 +298,38 @@ class PanelHandler(BaseHTTPRequestHandler):
             "skill_audit": db.skill_audit(skill_roots=discover_skill_roots(ws or None), stale_days=cfg.skill_stale_days, archive_days=cfg.skill_archive_days),
             "semantic": public_semantic_dict(cfg),
             "limits": _limits_dict(cfg),
+            "user_rule": st.user_rule_status(),
             "auto_review": public_auto_review_dict(cfg),
             "review_candidates": db.candidate_list("pending", limit=30),
             "auto_review_runs": db.list_auto_review_runs(limit=10),
         })
 
     def _lget(self, _qs: dict[str, list[str]]) -> None:
-        _, cfg, _, _ = self._ctx()
-        self._json(200, {"ok": True, "limits": _limits_dict(cfg)})
+        _, cfg, _, st = self._ctx()
+        self._json(200, {"ok": True, "limits": _limits_dict(cfg), "user_rule": st.user_rule_status()})
 
     def _lset(self, b: dict[str, Any]) -> None:
         d, cfg, db, _ = self._ctx()
         src = b.get("limits") if isinstance(b.get("limits"), dict) else b
-        updates: dict[str, int] = {}
+        updates: dict[str, Any] = {}
         for k, (lo, hi) in _LIMIT_RANGES.items():
             if k in src and src[k] is not None:
                 updates[k] = _parse_limit(src[k], k, lo, hi)
+        if "pin_user_to_rules" in src and src["pin_user_to_rules"] is not None:
+            updates["pin_user_to_rules"] = _parse_bool(src["pin_user_to_rules"], "pin_user_to_rules")
         if updates:
             try:
                 cfg = save_config(updates, data_dir=d)
             except ValueError as e:
                 raise _Err(400, "invalid_limits", str(e)) from e
         st = MemoryStore(d, db=db)
+        sync_res = st.sync_user_rule()
         ws = _ws(b.get("workspace_path") or b.get("workspace"))
         self._json(200, {
             "ok": True,
             "limits": _limits_dict(cfg),
+            "user_rule": st.user_rule_status(),
+            "user_rule_sync": sync_res,
             "memory": {
                 "user": st.read("user"),
                 "memory": st.read("memory"),

@@ -7,11 +7,14 @@ import hashlib
 import json
 import os
 import re
+import tempfile
 import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 
 DEFAULT_USER_CHAR_LIMIT = 1375
 DEFAULT_MEMORY_CHAR_LIMIT = 2200
@@ -20,6 +23,7 @@ DEFAULT_NUDGE_INTERVAL_TURNS = 8
 DEFAULT_SKILL_STALE_DAYS = 14
 DEFAULT_SKILL_ARCHIVE_DAYS = 30
 DEFAULT_ENTRY_DELIMITER = "\n§\n"
+DEFAULT_PIN_USER_TO_RULES = True
 
 VALID_SEMANTIC_MODES = ("off", "local_hash", "ollama", "openai", "gemini")
 
@@ -115,6 +119,57 @@ def get_data_dir() -> Path:
         data_dir = Path.home() / ".gemini" / "memory" / "hagemi-memory"
     data_dir.mkdir(parents=True, exist_ok=True)
     return data_dir
+
+
+def _is_under_temp_dir(path: Path) -> bool:
+    """Return True if path resides inside any system temp directory."""
+    try:
+        target = os.path.normcase(os.path.realpath(os.path.abspath(str(path))))
+    except OSError:
+        target = os.path.normcase(os.path.abspath(str(path)))
+
+    temp_roots: set[str] = set()
+    for cand in (
+        tempfile.gettempdir(),
+        os.environ.get("TMP", ""),
+        os.environ.get("TEMP", ""),
+        os.environ.get("TMPDIR", ""),
+    ):
+        raw = (cand or "").strip()
+        if not raw:
+            continue
+        try:
+            temp_roots.add(os.path.normcase(os.path.realpath(os.path.abspath(raw))))
+        except OSError:
+            temp_roots.add(os.path.normcase(os.path.abspath(raw)))
+
+    for root in temp_roots:
+        try:
+            if os.path.commonpath([target, root]) == root:
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def default_user_rule_path(data_dir: Path | str | None = None) -> Path | None:
+    """Resolve the local gitignored <user_rules> mirror path for USER.md.
+
+    Priority:
+      1. HAGEMI_MEMORY_USER_RULE_PATH env var ('off'/'none'/'false'/'0'/'disabled' -> None)
+      2. PLUGIN_ROOT / 'rules' / 'USER_PROFILE.local.md', ONLY when data_dir is NOT
+         under the system temp dir (preventing isolated unit tests from mutating live rules).
+    """
+    env_override = os.environ.get("HAGEMI_MEMORY_USER_RULE_PATH", "").strip()
+    if env_override:
+        if env_override.lower() in ("off", "none", "false", "0", "disabled"):
+            return None
+        return Path(os.path.expanduser(env_override))
+
+    base_dir = Path(data_dir) if data_dir is not None else get_data_dir()
+    if _is_under_temp_dir(base_dir):
+        return None
+    return PLUGIN_ROOT / "rules" / "USER_PROFILE.local.md"
 
 
 @dataclasses.dataclass
@@ -270,6 +325,7 @@ class MemoryConfig:
     skill_stale_days: int = DEFAULT_SKILL_STALE_DAYS
     skill_archive_days: int = DEFAULT_SKILL_ARCHIVE_DAYS
     entry_delimiter: str = DEFAULT_ENTRY_DELIMITER
+    pin_user_to_rules: bool = DEFAULT_PIN_USER_TO_RULES
     semantic: SemanticConfig = dataclasses.field(default_factory=SemanticConfig)
     auto_review: AutoReviewConfig = dataclasses.field(default_factory=AutoReviewConfig)
 
@@ -483,6 +539,9 @@ def load_config(data_dir: Path | str | None = None) -> MemoryConfig:
     if isinstance(delim, str) and delim:
         cfg.entry_delimiter = delim
 
+    if isinstance(overrides.get("pin_user_to_rules"), bool):
+        cfg.pin_user_to_rules = overrides["pin_user_to_rules"]
+
     if "semantic" in overrides:
         cfg.semantic = _parse_semantic_dict(overrides.get("semantic"))
 
@@ -540,6 +599,12 @@ def save_config(
         if not isinstance(delim, str) or not delim:
             raise ValueError("entry_delimiter must be a non-empty string")
         merged["entry_delimiter"] = delim
+
+    if "pin_user_to_rules" in updates and updates["pin_user_to_rules"] is not None:
+        pin_val = updates["pin_user_to_rules"]
+        if not isinstance(pin_val, bool):
+            raise ValueError("pin_user_to_rules must be a boolean")
+        merged["pin_user_to_rules"] = pin_val
 
     # Deep-merge nested semantic dict
     if "semantic" in updates and updates["semantic"] is not None:

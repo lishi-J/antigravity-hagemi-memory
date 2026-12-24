@@ -15,6 +15,8 @@ __pycache__/
 USER.md
 MEMORY.md
 PROJECT.md
+rules/*.local.md
+rules/USER_PROFILE.local.md
 config.json
 projects/
 .nudge_state.json

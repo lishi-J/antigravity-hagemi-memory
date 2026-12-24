@@ -212,6 +212,25 @@ def render_status_markdown(
             f"| `PROJECT.md` (`project`) | `{render_fill_bar(p_chars, p_lim)}` | {p_chars} / {p_lim} chars ({p_pct:.1f}%) | {p_cnt} |"
         )
 
+    user_rule = (
+        store.user_rule_status()
+        if hasattr(store, "user_rule_status")
+        else {"pin_enabled": bool(getattr(cfg, "pin_user_to_rules", True)), "active": False}
+    )
+    if user_rule.get("active"):
+        pin_desc = "`pinned` (active in `rules/USER_PROFILE.local.md` -> `<user_rules>` top priority)"
+    elif user_rule.get("pin_enabled"):
+        if u_cnt == 0:
+            pin_desc = "`enabled` (idle — `USER.md` is empty)"
+        else:
+            pin_desc = "`enabled` (fallback to `SessionStart` snapshot — local rule not synced or isolated)"
+    else:
+        pin_desc = "`off` (injected via `SessionStart` snapshot)"
+    lines.extend([
+        "",
+        f"- **USER.md `<user_rules>` Pinning**: {pin_desc}",
+    ])
+
     warnings: list[str] = []
     if u_pct >= 85.0:
         warnings.append(f"`user` is at {u_pct:.1f}% — consider compressing entries.")

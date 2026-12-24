@@ -22,7 +22,7 @@ Route every durable write to the exact right boundary:
 ### Layer 1: Curated Frozen Memory (`user`, `memory`, `project`)
 - **Tools**: `memory_read`, `memory_add`, `memory_replace`, `memory_remove`, `memory_config`
 - **Adjustable ceilings**: Default `1,375 / 2,200 / 2,200` chars (customizable live anytime via `memory_config` or sidebar UI without restart, range `200..50,000`).
-- **Frozen snapshot semantics**: Curated memory injects once at `SessionStart` for prompt-cache stability. Mid-session writes persist immediately for future sessions; call `memory_read` for live post-edit state.
+- **Frozen snapshot & `<user_rules>` pinning**: Curated memory injects once at `SessionStart` for prompt-cache stability. When `pin_user_to_rules` is enabled (default), `USER.md` is also synced to local gitignored `rules/USER_PROFILE.local.md` for compaction-proof top priority and deduplicated from `SessionStart`. Mid-session writes persist immediately; call `memory_read` for live post-edit state.
 - **Entry discipline**: Entries use `§`. On `CAPACITY_EXCEEDED`, consolidate via `memory_replace`, offload to Vault, or raise limits via `memory_config`. Supply a unique substring for `memory_replace` / `memory_remove` (call `memory_read` on `NOT_FOUND` / `AMBIGUOUS_MATCH`).
 
 ### Layer 2: Long-Term Overflow Vault

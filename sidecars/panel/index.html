@@ -96,7 +96,7 @@ zh:{
   nwT:'还没选中项目目录喵',nwD:'先在顶部选择一个工作区，就能管理该项目专属记忆啦～',
   emT:l=>`${l} 还是空的喵`,emD:'这里还是空的喵，点下面加一条值得长期记住的事实吧～',ch:n=>`${n} 字`,
   lTi:'调整容量上限',lPr:'一键预设',prL:{classic:'经典紧凑 (1375/2200/2200)',comfort:'日常宽松 (2200/4500/6500)',power:'超大工作台 (4000/8000/12000)'},
-  lF:['用户画像上限','全局记忆上限','项目记忆上限','每 N 轮提醒一次'],lH:'字数 200–50000 · 提醒 1–100 轮',lS:'保存上限',lSg:'保存中…',lEr:'数值超出范围：字数 200–50000，提醒 1–100 轮。',
+  lF:['用户画像上限','全局记忆上限','项目记忆上限','每 N 轮提醒一次'],lPin:'将用户画像 (USER.md) 钉选到最高优先级规则（超长对话不丢人设）',pinB:'置顶规则',lH:'字数 200–50000 · 提醒 1–100 轮',lS:'保存上限',lSg:'保存中…',lEr:'数值超出范围：字数 200–50000，提醒 1–100 轮。',
   rTi:'历史版本与回滚',rEm:'还没有历史修改记录喵～',rb:'回滚',
   qPh:'搜索知识库与历史会话…',qCl:'清空',md:['混合检索','精准关键词','语义向量'],sc:['全部','知识库 Vault','历史会话'],mLb:'检索模式',sLb:'检索范围',
   vHn:'溢出知识库：放超长排坑手册与架构笔记，随时可查不占主记忆',srh:'检索中…',rSt:(n,m)=>`找到 ${n} 条 · ${m}`,rdy:'就绪',adV:'存入知识库',
@@ -138,7 +138,7 @@ en:{
   nwT:'No active workspace',nwD:'Select a workspace above to manage project memory.',
   emT:l=>`${l} is empty`,emD:'Nothing stored yet — click below to add a lasting fact.',ch:n=>`${n} chars`,
   lTi:'Adjust Capacity Limits',lPr:'Quick Presets',prL:{classic:'Classic (1375/2200/2200)',comfort:'Daily Comfort (2200/4500/6500)',power:'Power Studio (4000/8000/12000)'},
-  lF:['User Profile Limit','Global Memory Limit','Project Memory Limit','Nudge Every N Turns'],lH:'Chars 200–50000 · Nudge 1–100 turns',lS:'Save Limits',lSg:'Saving…',lEr:'Out of range: chars 200–50000, nudge 1–100.',
+  lF:['User Profile Limit','Global Memory Limit','Project Memory Limit','Nudge Every N Turns'],lPin:'Pin USER.md to top-priority <user_rules> (compaction-proof persona)',pinB:'Pinned',lH:'Chars 200–50000 · Nudge 1–100 turns',lS:'Save Limits',lSg:'Saving…',lEr:'Out of range: chars 200–50000, nudge 1–100.',
   rTi:'Revisions & Rollback',rEm:'No revisions yet.',rb:'Rollback',
   qPh:'Search Vault & Sessions…',qCl:'Clear',md:['Hybrid','FTS5','Semantic'],sc:['All','Vault','Sessions'],mLb:'Search mode',sLb:'Search scope',
   vHn:'Overflow Vault: store long runbooks & architecture notes without using core memory budget.',srh:'Searching…',rSt:(n,m)=>`${n} results · ${m}`,rdy:'Ready',adV:'Save Vault Note',
@@ -203,7 +203,7 @@ const post=(p,b)=>api(p,{method:'POST',body:b});
 
 const S={lang:iL,scale:iF,tab:'memory',layer:'user',ws:'',hostWs:'',loading:false,boot:null,showAdd:false,addTxt:'',addRsn:'',addErr:'',editIdx:-1,editTxt:'',editErr:'',delIdx:-1,limOpen:false,lf:null,lDirty:false,lBusy:false,lErr:'',revOpen:false,q:'',mode:'hybrid',scope:'all',searching:false,sRes:null,expV:new Set(),delV:-1,showVA:false,vf:{title:'',tags:'',content:'',bind:true,err:''},arOpen:false,ar:null,arDirty:false,arBusy:'',arErr:'',arRes:null,cBusy:-1,skFlt:'all',vc:null,vDirty:false,vTest:null,vIdx:null,vBusy:'',modal:null,mPend:false,fid:''};
 const syncV=(f=false)=>{const s=S.boot?.semantic;if(s&&(!S.vc||f||!S.vDirty)){S.vc={mode:s.mode||'off',model:s.model||'',base_url:s.base_url||'',api_key_env:s.api_key_env||'',api_key:'',fts_weight:typeof s.fts_weight==='number'?s.fts_weight:0.5,embed_on_save:s.embed_on_save!==false};S.vDirty=false;}};
-const syncL=(f=false)=>{const l=S.boot?.limits;if(l&&(!S.lf||f||!S.lDirty)){S.lf={u:String(l.user_char_limit??1375),m:String(l.memory_char_limit??2200),p:String(l.project_char_limit??2200),n:String(l.nudge_interval_turns??8)};S.lDirty=false;}};
+const syncL=(f=false)=>{const l=S.boot?.limits;if(l&&(!S.lf||f||!S.lDirty)){S.lf={u:String(l.user_char_limit??1375),m:String(l.memory_char_limit??2200),p:String(l.project_char_limit??2200),n:String(l.nudge_interval_turns??8),pin:l.pin_user_to_rules!==false};S.lDirty=false;}};
 const syncAR=(f=false)=>{const a=S.boot?.auto_review;if(a&&(!S.ar||f||!S.arDirty)){S.ar={enabled:a.enabled!==false,mode:a.mode||'heuristic',provider:a.provider||'gemini',model:a.model||'',base_url:a.base_url||'',api_key_env:a.api_key_env||'',api_key:'',auto_apply:!!a.auto_apply,min_new_turns:String(a.min_new_turns??2),cooldown_sec:String(a.cooldown_sec??120)};S.arDirty=false;}};
 
 async function refresh(sil=false){
@@ -239,28 +239,30 @@ function buildHdr(){
 }
 
 function buildLim(){
-  const L=T();syncL();const lf=S.lf||{u:'1375',m:'2200',p:'2200',n:'8'},cl=S.boot?.limits||{};
+  const L=T();syncL();const lf=S.lf||{u:'1375',m:'2200',p:'2200',n:'8',pin:true},cl=S.boot?.limits||{};
   const saveL=async()=>{
     const u=+lf.u,m=+lf.m,p=+lf.p,n=+lf.n;
     if(![u,m,p,n].every(Number.isInteger)||u<200||u>50000||m<200||m>50000||p<200||p>50000||n<1||n>100){S.lErr=L.lEr;return render();}
     S.lBusy=true;S.lErr='';render();
-    try{const r=await post('/api/limits',{user_char_limit:u,memory_char_limit:m,project_char_limit:p,nudge_interval_turns:n,workspace_path:S.ws||''});if(r.ok){if(S.boot){S.boot.limits=r.limits;if(r.memory){S.boot.user=r.memory.user;S.boot.memory=r.memory.memory;if(S.ws)S.boot.project=r.memory.project;}}syncL(true);toast(L.ts.lim,'ok');}else S.lErr=errTxt(r);}
+    try{const r=await post('/api/limits',{user_char_limit:u,memory_char_limit:m,project_char_limit:p,nudge_interval_turns:n,pin_user_to_rules:!!lf.pin,workspace_path:S.ws||''});if(r.ok){if(S.boot){S.boot.limits=r.limits;if(r.user_rule)S.boot.user_rule=r.user_rule;if(r.memory){S.boot.user=r.memory.user;S.boot.memory=r.memory.memory;if(S.ws)S.boot.project=r.memory.project;}}syncL(true);toast(L.ts.lim,'ok');}else S.lErr=errTxt(r);}
     catch(e){S.lErr=L.er.cn+(e.message||e);}finally{S.lBusy=false;render();}
   };
   const nf=(id,lb,k,mn,mx)=>dv('fld',el('label',{for:id},sp('',lb)),el('input',{id,cls:'inp mono',type:'number',min:mn,max:mx,step:mn>=200?100:1,value:lf[k],onInput:e=>{lf[k]=e.target.value;S.lDirty=true;}}));
   return drw(S.limOpen,()=>{S.limOpen=!S.limOpen;S.lErr='';render();},'sliders',L.lTi,`${cl.user_char_limit??1375}/${cl.memory_char_limit??2200}/${cl.project_char_limit??2200}`,[
     dv('fld',sp('sm mut',L.lPr),dv('row wr',PR.map(([id,u,m,p])=>bt('pbtn'+(+lf.u===u&&+lf.m===m&&+lf.p===p?' on':''),L.prL[id],()=>{lf.u=String(u);lf.m=String(m);lf.p=String(p);S.lDirty=true;S.lErr='';render();})))),
     dv('lg',nf('lim-u',L.lF[0],'u',200,50000),nf('lim-m',L.lF[1],'m',200,50000),nf('lim-p',L.lF[2],'p',200,50000),nf('lim-n',L.lF[3],'n',1,100)),
+    el('label',{cls:'chk'},el('input',{id:'lim-pin',type:'checkbox',checked:!!lf.pin,onChange:e=>{lf.pin=e.target.checked;S.lDirty=true;}}),sp('',L.lPin)),
     S.lErr?dv('al',S.lErr):null,dv('sb wr',sp('sm mut',L.lH),bt('btn pri',S.lBusy?L.lSg:L.lS,saveL,{disabled:S.lBusy}))
   ]);
 }
 
 function buildMemory(){
   const L=T(),b=S.boot;if(!b)return dv('emp',el('p',{txt:L.ld}));
+  const uPin=b.limits?.pin_user_to_rules!==false;
   const ls=[['user','USER',b.user],['memory','MEMORY',b.memory],['project','PROJECT',b.project]].map(([id,code,d])=>({id,code,m:L.ly[id],d}));
-  const grid=dv('cg',ls.map(x=>{const ok=x.d?.ok,pc=ok?Number(x.d.usage_pct||0):0;return bt('cc'+(S.layer===x.id?' on':''),[dv('sb',sp('cn',x.code),sp('cpct',ok?`${Math.round(pc)}%`:'—')),sp('csub',x.m[0]),dv('trk',el('div',{cls:'fl '+lvl(pc),style:{width:Math.min(100,pc)+'%'}})),sp('cs',ok?`${x.d.char_count}/${x.d.char_limit}`:L.noP)],()=>{S.layer=x.id;S.editIdx=S.delIdx=-1;S.addErr='';render();},{title:`${x.m[1]} — ${x.m[2]}`});}));
+  const grid=dv('cg',ls.map(x=>{const ok=x.d?.ok,pc=ok?Number(x.d.usage_pct||0):0;return bt('cc'+(S.layer===x.id?' on':''),[dv('sb',sp('cn',x.code),sp('cpct',ok?`${Math.round(pc)}%`:'—')),sp('csub',x.m[0]),dv('trk',el('div',{cls:'fl '+lvl(pc),style:{width:Math.min(100,pc)+'%'}})),sp('cs',ok?`${x.d.char_count}/${x.d.char_limit}`:L.noP),x.id==='user'&&uPin?sp('pill pri',L.pinB,{style:{padding:'1px 6px',width:'fit-content'}}):null],()=>{S.layer=x.id;S.editIdx=S.delIdx=-1;S.addErr='';render();},{title:`${x.m[1]} — ${x.m[2]}`});}));
   const act=ls.find(x=>x.id===S.layer)||ls[0],d=act.d,noP=act.id==='project'&&!d?.ok,wsP=act.id==='project'?S.ws:'';
-  const info=dv('lbox',dv('sb wr',sp('lttl',act.m[1]+(act.id==='project'&&S.ws?` · ${base(S.ws)}`:'')),!noP?bt('btn sm '+(S.showAdd?'':'pri'),[ico(S.showAdd?'close':'plus',14),sp('',S.showAdd?L.cls:L.add)],()=>{S.showAdd=!S.showAdd;S.addErr='';if(S.showAdd)S.fid='mem-add-ta';render();}):null),dv('sb wr',sp('ldesc f1',act.m[2]),!noP?sp('pill mono',L.cnt(d.entry_count,d.remaining_chars)):null));
+  const info=dv('lbox',dv('sb wr',dv('row wr',sp('lttl',act.m[1]+(act.id==='project'&&S.ws?` · ${base(S.ws)}`:'')),act.id==='user'&&uPin?sp('pill pri',L.pinB):null),!noP?bt('btn sm '+(S.showAdd?'':'pri'),[ico(S.showAdd?'close':'plus',14),sp('',S.showAdd?L.cls:L.add)],()=>{S.showAdd=!S.showAdd;S.addErr='';if(S.showAdd)S.fid='mem-add-ta';render();}):null),dv('sb wr',sp('ldesc f1',act.m[2]),!noP?sp('pill mono',L.cnt(d.entry_count,d.remaining_chars)):null));
 
   let comp=null;
   if(S.showAdd&&!noP){

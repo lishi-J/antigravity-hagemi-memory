@@ -559,8 +559,9 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         "name": "memory_config",
         "description": (
             "Get or update Hagemi Memory runtime capacity limits (`user_char_limit`, `memory_char_limit`, "
-            "`project_char_limit`), nudge interval, and skill audit thresholds. Changes persist to "
-            "config.json and take effect immediately without restarting."
+            "`project_char_limit`), nudge interval, skill audit thresholds, and `pin_user_to_rules` "
+            "(pinning USER.md into top-priority <user_rules> via gitignored rules/USER_PROFILE.local.md). "
+            "Changes persist to config.json and take effect immediately without restarting."
         ),
         "inputSchema": {
             "type": "object",
@@ -606,6 +607,10 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                     "minimum": 1,
                     "maximum": 730,
                     "description": "Days of inactivity before recommending skill archival (1..730).",
+                },
+                "pin_user_to_rules": {
+                    "type": "boolean",
+                    "description": "Pin USER.md into top-priority <user_rules> (gitignored rules/USER_PROFILE.local.md) for compaction-proof persona persistence.",
                 },
             },
             "additionalProperties": False,
@@ -1236,7 +1241,12 @@ class HagemiMCPServer:
             if action == "get":
                 cfg = cfg_mod.load_config(self.data_dir)
                 return _tool_json_result(
-                    {"ok": True, "action": "get", "limits": self._limits_dict(cfg)},
+                    {
+                        "ok": True,
+                        "action": "get",
+                        "limits": self._limits_dict(cfg),
+                        "user_rule": self.store.user_rule_status(),
+                    },
                     is_error=False,
                 )
             if action == "set":
@@ -1248,7 +1258,7 @@ class HagemiMCPServer:
                     "skill_stale_days": (1, 365),
                     "skill_archive_days": (1, 730),
                 }
-                updates: dict[str, int] = {}
+                updates: dict[str, Any] = {}
                 for field, (lo, hi) in bounds.items():
                     if field in args and args[field] is not None:
                         val = args[field]
@@ -1271,6 +1281,18 @@ class HagemiMCPServer:
                                 is_error=True,
                             )
                         updates[field] = val
+                if "pin_user_to_rules" in args and args["pin_user_to_rules"] is not None:
+                    pin_val = args["pin_user_to_rules"]
+                    if not isinstance(pin_val, bool):
+                        return _tool_json_result(
+                            {
+                                "ok": False,
+                                "error": "INVALID_PARAMS",
+                                "message": "pin_user_to_rules must be a boolean.",
+                            },
+                            is_error=True,
+                        )
+                    updates["pin_user_to_rules"] = pin_val
                 try:
                     cfg = cfg_mod.save_config(updates, data_dir=self.data_dir)
                 except ValueError as exc:
@@ -1278,8 +1300,15 @@ class HagemiMCPServer:
                         {"ok": False, "error": "INVALID_PARAMS", "message": str(exc)},
                         is_error=True,
                     )
+                sync_res = self.store.sync_user_rule()
                 return _tool_json_result(
-                    {"ok": True, "action": "set", "limits": self._limits_dict(cfg)},
+                    {
+                        "ok": True,
+                        "action": "set",
+                        "limits": self._limits_dict(cfg),
+                        "user_rule": self.store.user_rule_status(),
+                        "user_rule_sync": sync_res,
+                    },
                     is_error=False,
                 )
             return _tool_json_result(
@@ -1435,7 +1464,7 @@ class HagemiMCPServer:
         raise KeyError(name)
 
     @staticmethod
-    def _limits_dict(cfg: cfg_mod.MemoryConfig) -> dict[str, int]:
+    def _limits_dict(cfg: cfg_mod.MemoryConfig) -> dict[str, Any]:
         return {
             "user_char_limit": cfg.user_char_limit,
             "memory_char_limit": cfg.memory_char_limit,
@@ -1443,6 +1472,7 @@ class HagemiMCPServer:
             "nudge_interval_turns": cfg.nudge_interval_turns,
             "skill_stale_days": cfg.skill_stale_days,
             "skill_archive_days": cfg.skill_archive_days,
+            "pin_user_to_rules": bool(getattr(cfg, "pin_user_to_rules", True)),
         }
 
     def _resolve_mode_used(self, results: list[dict[str, Any]], requested_mode: str) -> str:
